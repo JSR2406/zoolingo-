@@ -6,10 +6,12 @@ All external modules are mocked BEFORE importing app to prevent import errors.
 """
 
 import sys
+import pytest
 from unittest.mock import MagicMock
 
 # Add parent directory to path so 'app' can be imported
 import os
+os.environ["SUPABASE_JWT_SECRET"] = "test_supabase_jwt_secret_for_development"
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # --- Mock ONLY modules that import external SDKs not in requirements-core.txt ---
@@ -27,7 +29,6 @@ MOCK_MODULES = [
     "services.sarvam_llm",
     "services.elevenlabs_demo",
     "services.elevenlabs_sfx",
-    "auth",
 ]
 
 def _mock_module(name: str) -> MagicMock:
@@ -61,6 +62,7 @@ _petcare_router_mod._get_pet_or_404.return_value = {
     "updated_at": "2021-06-14",
 }
 
+
 # Now import app - service modules import normally, only optional deps are mocked
 from app import app as fastapi_app  # noqa: E402
 
@@ -68,16 +70,7 @@ from app import app as fastapi_app  # noqa: E402
 import services.sarvam_integration as _sarvam_mod
 _sarvam_mod.SarvamTTSClient.return_value.generate_speech.return_value = {"success": True, "audio_data": b"fake_audio_bytes"}
 _sarvam_mod.verify_speaker.return_value = "en-IN_default_voice"
-
-# Also set auth.get_current_user return value
-import auth as _auth_mod
-_auth_mod.get_current_user.return_value = {
-    "id": "demo_user",
-    "user_id": "demo_user",
-    "email": "test@example.com",
-    "is_active": True,
-}
-
+_sarvam_mod.validate_speaker.return_value = "en-IN_default_voice"
 
 @pytest.fixture(scope="session")
 def client():
@@ -91,3 +84,6 @@ def client():
 def auth_headers():
     """Return mock auth headers (for endpoints that require auth)."""
     return {"Authorization": "Bearer test_token"}
+# Return actual primitive text from the mocked translation provider.
+import services.sarvam_llm as _llm_mod
+_llm_mod.llm_translator.translate.side_effect = lambda text, *args, **kwargs: text

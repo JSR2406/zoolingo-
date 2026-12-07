@@ -34,14 +34,12 @@ SUPABASE_JWT_SECRET = os.getenv("SUPABASE_JWT_SECRET")
 SUPABASE_ANON_KEY = os.getenv("SUPABASE_ANON_KEY")
 
 if not SUPABASE_JWT_SECRET:
-    logger.warning(
-        "SUPABASE_JWT_SECRET not set. Running in DEMO mode — "
-        "auth will accept a demo user. Set it from Supabase Dashboard "
-        "-> Project Settings -> API -> JWT Secret for production auth."
-    )
+    logger.warning("SUPABASE_JWT_SECRET missing; protected routes deny access unless local demo is explicitly enabled.")
 
 # Demo user for when Supabase isn't configured
 DEMO_USER_ID = "demo_user_001"
+DEMO_AUTH_ENABLED = (os.getenv("ZOO_DEMO_AUTH", "").lower() == "true"
+                     and os.getenv("ENVIRONMENT", "development").lower() == "development")
 DEMO_USER_PROFILE = {
     "id": DEMO_USER_ID,
     "email": "demo@zoolingo.app",
@@ -130,11 +128,11 @@ async def get_current_user(
 ) -> Dict[str, object]:
     """
     Dependency that extracts and validates the current user from a Supabase
-    Bearer JWT. Falls back to a demo user when Supabase JWT secret is not
+    Bearer JWT. Falls back to a demo user only when explicitly enabled in development and the secret is not
     configured (demo/development mode).
     """
     if credentials is None:
-        if not SUPABASE_JWT_SECRET:
+        if not SUPABASE_JWT_SECRET and DEMO_AUTH_ENABLED:
             # Demo mode: return a demo user so petcare sections work
             user = get_user_profile(DEMO_USER_ID)
             if user is None:
@@ -155,7 +153,7 @@ async def get_current_user(
     token = credentials.credentials
     user_id = get_user_id_from_token(token)
     if user_id is None:
-        if not SUPABASE_JWT_SECRET:
+        if not SUPABASE_JWT_SECRET and DEMO_AUTH_ENABLED:
             # Demo mode with invalid token — still return demo user
             user = get_user_profile(DEMO_USER_ID)
             if user is None:

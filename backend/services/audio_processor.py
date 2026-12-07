@@ -73,9 +73,9 @@ def load_and_preprocess_audio(file_path, duration=3, sr=22050):
         else:
             y, _ = load_audio_to_numpy(file_path, sr=sr)
 
-        if y is None or len(y) == 0:
+        if y is None or len(y) < int(sr * 0.1) or not np.isfinite(y).all() or float(np.sqrt(np.mean(np.square(y.astype(np.float64))))) < 1e-5:
             logger.warning("Empty audio file")
-            return _generate_mock_features(file_path)
+            return None
 
         # Simple noise reduction (trim silence)
         if LIBROSA_AVAILABLE:
@@ -83,7 +83,7 @@ def load_and_preprocess_audio(file_path, duration=3, sr=22050):
 
         if len(y) == 0:
             logger.warning("Audio file contains only silence")
-            return _generate_mock_features(file_path)
+            return None
 
         # Pad or truncate to ensure consistent length
         target_length = int(sr * duration)
@@ -92,6 +92,9 @@ def load_and_preprocess_audio(file_path, duration=3, sr=22050):
         else:
             y = y[:target_length]
 
+        if not LIBROSA_AVAILABLE:
+            logger.warning("Real feature extractor unavailable")
+            return None
         # Extract comprehensive features
         features = _extract_all_features(y, sr)
 
@@ -106,7 +109,7 @@ def load_and_preprocess_audio(file_path, duration=3, sr=22050):
 
     except Exception as e:
         logger.error(f"Error processing audio: {e}")
-        return _generate_mock_features(file_path)
+        return None
 
 
 def _load_raw_audio(file_path, duration, sr):

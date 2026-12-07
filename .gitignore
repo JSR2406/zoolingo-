@@ -25,3 +25,6 @@ dist/
 Thumbs.db
 
 .vercel
+
+/data/esc50/
+.venv-zoo/

@@ -400,6 +400,14 @@ async def process_audio(
                 detail=f"File too large. Max size: {config.MAX_UPLOAD_SIZE / (1024 * 1024)}MB",
             )
 
+        if file.filename.lower().endswith(".wav"):
+            from services.audio_gate import InvalidAudio, validate_wav
+            try:
+                validate_wav(file.file.read(config.MAX_UPLOAD_SIZE + 1), max_bytes=config.MAX_UPLOAD_SIZE)
+            except InvalidAudio:
+                raise HTTPException(status_code=400, detail="Invalid, silent or unsupported PCM16 WAV audio")
+            finally:
+                file.file.seek(0)
         # Save uploaded file
         file_extension = file.filename.split(".")[-1]
         filename = f"{uuid.uuid4()}.{file_extension}"
@@ -414,6 +422,8 @@ async def process_audio(
         logger.info("Extracting audio features...")
         features = load_and_preprocess_audio(file_path)
         if features is None:
+            if file_path and os.path.exists(file_path):
+                os.remove(file_path)
             raise HTTPException(status_code=400, detail="Could not process audio file")
 
         # 2. Classify Emotion/Intent (real YAMNet AudioSet model first, legacy fallback)

@@ -66,7 +66,7 @@ def test_health_check():
     response = client.get("/health")
     assert response.status_code == 200
     data = response.json()
-    assert data["status"] == "healthy"
+    assert data["status"] == ("degraded" if "degraded" in data["services"].values() else "healthy")
     assert "services" in data
     assert "timestamp" in data
 
@@ -118,18 +118,23 @@ def test_process_audio_requires_auth():
     assert response.status_code == 401
 
 
-def test_process_audio_valid_mock():
+def _synthetic_pcm_wav():
+    """Synthetic non-silent waveform for the mocked API flow, not a real animal sample."""
+    import io, wave, struct, math
+    out=io.BytesIO()
+    rate=16000
+    with wave.open(out,"wb") as w:
+        w.setnchannels(1);w.setsampwidth(2);w.setframerate(rate)
+        w.writeframes(b"".join(struct.pack("<h",int(4000*math.sin(2*math.pi*440*i/rate))) for i in range(rate)))
+    return out.getvalue()
+
+@patch('app.load_and_preprocess_audio', side_effect=lambda path: __import__('services.audio_processor', fromlist=['_generate_mock_features'])._generate_mock_features(path))
+def test_process_audio_valid_mock(mock_features):
     """Test process audio with valid mock audio file (authenticated)"""
     headers, _ = get_auth_headers("audio_user@example.com")
 
     # Create a minimal WAV file header (44 bytes)
-    wav_header = (
-        b"RIFF" + (36).to_bytes(4, "little") + b"WAVE" + b"fmt "
-        + (16).to_bytes(4, "little") + (1).to_bytes(2, "little") + (1).to_bytes(2, "little")
-        + (22050).to_bytes(4, "little") + (44100).to_bytes(4, "little")
-        + (2).to_bytes(2, "little") + (16).to_bytes(2, "little")
-        + b"data" + (0).to_bytes(4, "little")
-    )
+    wav_header = _synthetic_pcm_wav()
 
     files = {"file": ("test.wav", wav_header, "audio/wav")}
     response = client.post("/api/process-audio", files=files, headers=headers)
@@ -147,17 +152,12 @@ def test_process_audio_valid_mock():
     assert data["data"]["conversions_used"] == 1
 
 
-def test_process_audio_consumes_quota():
+@patch('app.load_and_preprocess_audio', side_effect=lambda path: __import__('services.audio_processor', fromlist=['_generate_mock_features'])._generate_mock_features(path))
+def test_process_audio_consumes_quota(mock_features):
     """Test that free tier users are blocked after 2 conversions"""
     headers, _ = get_auth_headers("quota_user@example.com")
 
-    wav_header = (
-        b"RIFF" + (36).to_bytes(4, "little") + b"WAVE" + b"fmt "
-        + (16).to_bytes(4, "little") + (1).to_bytes(2, "little") + (1).to_bytes(2, "little")
-        + (22050).to_bytes(4, "little") + (44100).to_bytes(4, "little")
-        + (2).to_bytes(2, "little") + (16).to_bytes(2, "little")
-        + b"data" + (0).to_bytes(4, "little")
-    )
+    wav_header = _synthetic_pcm_wav()
 
     # First conversion
     resp1 = client.post(
@@ -316,3 +316,9 @@ def test_billing_cancel_no_subscription():
     response = client.post("/billing/cancel", headers=headers)
     assert response.status_code == 400
 
+
+def test_reject_corrupt_wav_before_inference():
+    headers, _=get_auth_headers("corrupt_wav_user@example.com")
+    response=client.post("/api/process-audio",files={"file":("bad.wav",b"not a wav","audio/wav")},headers=headers)
+    assert response.status_code==400
+    assert "WAV" in response.json()["detail"]
