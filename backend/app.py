@@ -253,6 +253,11 @@ async def root():
     }
 
 
+def experimental_audio_enabled():
+    """Heuristic emotion demonstrations require explicit development-only opt-in."""
+    return os.getenv("ZOO_EXPERIMENTAL_AUDIO", "").lower() == "true" and os.getenv("ENVIRONMENT", "development").lower() == "development"
+
+
 @app.get("/health")
 async def health_check():
     """Health check endpoint for monitoring"""
@@ -271,7 +276,7 @@ async def health_check():
             "elevenlabs_sfx": "operational"
             if config.ELEVENLABS_API_KEY
             else "degraded",
-            "classifier": "operational",
+            "classifier": "experimental_demo_only" if experimental_audio_enabled() else "degraded",
         },
     }
 
@@ -426,6 +431,11 @@ async def process_audio(
                 os.remove(file_path)
             raise HTTPException(status_code=400, detail="Could not process audio file")
 
+        if not experimental_audio_enabled():
+            if file_path and os.path.exists(file_path):
+                os.remove(file_path)
+            raise HTTPException(status_code=503, detail="Validated animal emotion inference is unavailable; use the explicitly labelled demo instead.")
+
         # 2. Classify Emotion/Intent (real YAMNet AudioSet model first, legacy fallback)
         logger.info("Classifying emotion and animal...")
         classification = None
@@ -518,6 +528,7 @@ async def process_audio(
                     "emotion": emotion,
                     "confidence": confidence,
                     "classifier": classification.get("classifier", "unknown"),
+                    "scope": "Experimental heuristic interpretation; not validated animal language translation",
                     "translation": translation_text,
                     "audio_url": audio_url,
                     "language": target_language,

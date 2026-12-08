@@ -129,7 +129,8 @@ def _synthetic_pcm_wav():
     return out.getvalue()
 
 @patch('app.load_and_preprocess_audio', side_effect=lambda path: __import__('services.audio_processor', fromlist=['_generate_mock_features'])._generate_mock_features(path))
-def test_process_audio_valid_mock(mock_features):
+def test_process_audio_valid_mock(mock_features, monkeypatch):
+    monkeypatch.setattr('app.experimental_audio_enabled', lambda: True)
     """Test process audio with valid mock audio file (authenticated)"""
     headers, _ = get_auth_headers("audio_user@example.com")
 
@@ -153,7 +154,8 @@ def test_process_audio_valid_mock(mock_features):
 
 
 @patch('app.load_and_preprocess_audio', side_effect=lambda path: __import__('services.audio_processor', fromlist=['_generate_mock_features'])._generate_mock_features(path))
-def test_process_audio_consumes_quota(mock_features):
+def test_process_audio_consumes_quota(mock_features, monkeypatch):
+    monkeypatch.setattr('app.experimental_audio_enabled', lambda: True)
     """Test that free tier users are blocked after 2 conversions"""
     headers, _ = get_auth_headers("quota_user@example.com")
 
@@ -322,3 +324,19 @@ def test_reject_corrupt_wav_before_inference():
     response=client.post("/api/process-audio",files={"file":("bad.wav",b"not a wav","audio/wav")},headers=headers)
     assert response.status_code==400
     assert "WAV" in response.json()["detail"]
+
+@patch('app.load_and_preprocess_audio', return_value={"test": True})
+def test_real_upload_abstains_without_validated_model(mock_features, monkeypatch):
+    monkeypatch.delenv("ZOO_EXPERIMENTAL_AUDIO", raising=False)
+    headers, _ = get_auth_headers("research_gate_test@example.com")
+    response = client.post("/api/process-audio", files={"file": ("test.wav", _synthetic_pcm_wav(), "audio/wav")}, headers=headers)
+    assert response.status_code == 503
+    assert "Validated animal emotion inference" in response.json()["detail"]
+
+def test_experimental_mode_is_development_only(monkeypatch):
+    from app import experimental_audio_enabled
+    monkeypatch.setenv("ZOO_EXPERIMENTAL_AUDIO", "true")
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    assert not experimental_audio_enabled()
+    monkeypatch.setenv("ENVIRONMENT", "development")
+    assert experimental_audio_enabled()
