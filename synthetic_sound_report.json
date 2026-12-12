@@ -1,0 +1,48 @@
+{
+  "scope": "Synthetic tone classification only; not animal audio, not evidence of field accuracy",
+  "macro_f1": 1.0,
+  "class_report": {
+    "tone_high": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 12.0
+    },
+    "tone_low": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 12.0
+    },
+    "tone_pulse": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 12.0
+    },
+    "accuracy": 1.0,
+    "macro avg": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 36.0
+    },
+    "weighted avg": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 36.0
+    }
+  },
+  "coverage": 1.0,
+  "selective_accuracy": 1.0,
+  "threshold": 0.5,
+  "split_counts": {
+    "train": 108,
+    "validation": 36,
+    "test": 36
+  },
+  "rights_receipt_sha256": "a3c2faff468a418646278fa044055e16840bdf29e6cb0ddaf98fbee223273168",
+  "production_approved": false,
+  "synthetic": true
+}
