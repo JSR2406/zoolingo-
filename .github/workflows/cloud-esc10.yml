@@ -1,0 +1,38 @@
+name: Cloud sound-event evaluation
+on:
+  push:
+    branches: [portfolio-release-20261212]
+    paths:
+      - '.github/workflows/cloud-esc10.yml'
+      - 'scripts/cloud_esc10.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: esc10-cloud-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  real-audio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: free -h
+      - run: python -m pip install numpy==2.2.6 scipy==1.15.3 scikit-learn==1.6.1
+      - name: Train and evaluate on permitted real sound events
+        run: python scripts/cloud_esc10.py --workspace "$RUNNER_TEMP/esc10"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: esc10-cloud-evidence
+          path: ${{ runner.temp }}/esc10/reports/
+          retention-days: 7
+          if-no-files-found: error
