@@ -162,3 +162,17 @@ Built with ❤️ for Techfest IIT Bombay
 - **Murf AI** for Falcon TTS fallback
 - **IIT Bombay** for hosting the hackathon
 - Open source community
+
+## Engineering review
+
+| Implementation area | Code or documentation |
+| --- | --- |
+| Audio processing and provider adapters | [`backend`](backend) |
+| Voice-first web experience | [`frontend`](frontend) |
+| Repository component map | [`PROJECT-MAP.md`](PROJECT-MAP.md) |
+| Verification notes | [`AUDIT_CHECKLIST.md`](AUDIT_CHECKLIST.md) |
+| Data/model pipeline configuration | [`dvc.yaml`](dvc.yaml) |
+
+Treat audio labels and generated text as experimental interpretations, not validated translations of animal language. Use consented or public test audio and evaluate classifier and fallback behavior separately.
+
+For code review, open a scoped [issue](https://github.com/JSR2406/zoolingo-/issues) or [pull request](https://github.com/JSR2406/zoolingo-/pulls) with a reproducible case and the relevant verification result.
