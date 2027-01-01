@@ -7,7 +7,7 @@ Caterwaul) and other animal vocalisations. This module maps those sound events
 to ZooLingo's animal + emotion labels so "processing audio" actually reflects
 what was heard.
 
-Falls back to the legacy heuristic classifier if YAMNet/TensorFlow is missing.
+Returns no classification if locally provisioned weights are unavailable.
 """
 import os
 import csv
@@ -158,7 +158,7 @@ class YAMNetAnimalClassifier:
     SAMPLE_RATE = 16000
 
     def __init__(self, model_url=None, class_map_path=None):
-        self.model_url = model_url or self.MODEL_URL
+        self.model_url = model_url or os.environ.get("YAMNET_MODEL_PATH")
         self._model = None
         self._class_names = None
         class_map_path = class_map_path or _locate_class_map()
@@ -175,6 +175,10 @@ class YAMNetAnimalClassifier:
 
     def _ensure_model(self):
         if self._model is None:
+            if not self.model_url or not os.path.isdir(self.model_url):
+                raise RuntimeError("Local YAMNet SavedModel not configured")
+            if not self.class_map_path or not os.path.isfile(self.class_map_path):
+                raise RuntimeError("Bundled YAMNet class map unavailable")
             import tensorflow as tf
             import tensorflow_hub as hub
 
@@ -185,23 +189,8 @@ class YAMNetAnimalClassifier:
             logger.info("YAMNet model loaded from %s", self.model_url)
 
     def _load_class_names(self):
-        if not self.class_map_path or not os.path.exists(self.class_map_path):
-            # Download the canonical class map when models/yamnet_class_map.csv
-            # is missing so the service is self-sufficient.
-            import urllib.request
-
-            url = (
-                "https://raw.githubusercontent.com/tensorflow/models/master/"
-                "research/audioset/yamnet/yamnet_class_map.csv"
-            )
-            dest_dir = os.path.join(
-                os.path.dirname(os.path.abspath(__file__)), "..", "models"
-            )
-            os.makedirs(dest_dir, exist_ok=True)
-            dest = os.path.join(dest_dir, "yamnet_class_map.csv")
-            logger.info("Downloading YAMNet class map: %s", url)
-            urllib.request.urlretrieve(url, dest)
-            self.class_map_path = dest
+        if not self.class_map_path or not os.path.isfile(self.class_map_path):
+            raise RuntimeError("Bundled YAMNet class map unavailable")
 
         names = {}
         with open(self.class_map_path, newline="", encoding="utf-8") as fh:
@@ -249,13 +238,20 @@ class YAMNetAnimalClassifier:
             logger.error("Failed to decode %s: %s", file_path, exc)
             return None
 
-        if data is None or len(data) < self.SAMPLE_RATE // 10:
+        if (
+            data is None
+            or not np.isfinite(data).all()
+            or len(data) < self.SAMPLE_RATE // 10
+            or self._audio_energy(data) < 1e-4
+        ):
             logger.warning("Audio too short/empty: %s", file_path)
             return None
 
         scores, _embeddings, _spectrogram = self._model(data)
         frame_scores = scores.numpy()
         mean_scores = np.mean(frame_scores, axis=0)
+        if not np.isfinite(mean_scores).all():
+            return None
 
         top_idx = np.argsort(mean_scores)[::-1][:top_k]
         evidence = []
@@ -288,7 +284,16 @@ class YAMNetAnimalClassifier:
             return None
 
         animal = max(animal_votes, key=animal_votes.get)
-        animal_conf = round(min(0.99, animal_votes[animal]), 2)
+        # These aggregated event votes are scores, not calibrated probabilities.
+        # Require a strong individual animal-associated event and a non-tied vote.
+        ranked = sorted(animal_votes.values(), reverse=True)
+        strongest_event = max(
+            (e["score"] for e in evidence if e["class"] in ANIMAL_CLASS_MAP[animal]),
+            default=0.0,
+        )
+        if strongest_event < 0.5 or (len(ranked) > 1 and ranked[0] - ranked[1] < 0.1):
+            return None
+        animal_conf = round(float(strongest_event), 2)
 
         if emotion_votes:
             emotion = max(emotion_votes, key=emotion_votes.get)
@@ -300,6 +305,8 @@ class YAMNetAnimalClassifier:
             "emotion": emotion,
             "confidence": animal_conf,
             "classifier": "yamnet",
+            "model": "yamnet-local",
+            "score_type": "uncalibrated_audio_event_score",
             "evidence": evidence,
         }
         logger.info(

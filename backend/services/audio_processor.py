@@ -73,9 +73,13 @@ def load_and_preprocess_audio(file_path, duration=3, sr=22050):
         else:
             y, _ = load_audio_to_numpy(file_path, sr=sr)
 
-        if y is None or len(y) == 0:
-            logger.warning("Empty audio file")
-            return _generate_mock_features(file_path)
+        if y is None or not np.isfinite(y).all() or len(y) < sr // 10:
+            logger.warning("Undecodable, non-finite or too-short audio")
+            return None
+        # Conservative silence threshold; not a calibrated animal classifier.
+        if float(np.sqrt(np.mean(y**2))) < 1e-4:
+            logger.warning("Audio file contains only near-silence")
+            return None
 
         # Simple noise reduction (trim silence)
         if LIBROSA_AVAILABLE:
@@ -83,7 +87,7 @@ def load_and_preprocess_audio(file_path, duration=3, sr=22050):
 
         if len(y) == 0:
             logger.warning("Audio file contains only silence")
-            return _generate_mock_features(file_path)
+            return None
 
         # Pad or truncate to ensure consistent length
         target_length = int(sr * duration)
@@ -106,7 +110,7 @@ def load_and_preprocess_audio(file_path, duration=3, sr=22050):
 
     except Exception as e:
         logger.error(f"Error processing audio: {e}")
-        return _generate_mock_features(file_path)
+        return None
 
 
 def _load_raw_audio(file_path, duration, sr):
@@ -245,95 +249,6 @@ def _estimate_pitch_std(y, sr):
     except Exception:
         pass
     return 0.0
-
-
-def _generate_mock_features(file_path):
-    """
-    Generate deterministic mock features when librosa is unavailable.
-    Uses file properties for consistency (same file -> same features).
-    """
-    try:
-        file_size = os.path.getsize(file_path) if os.path.exists(file_path) else 1000
-        seed = (file_size % 10000) + (hash(file_path) % 1000)
-        rng = np.random.RandomState(seed)
-
-        features = {
-            "mfcc_mean": rng.randn(13) * 5,
-            "mfcc_std": rng.rand(13) * 2,
-            "spectral_centroid": float(rng.uniform(800, 3000)),
-            "spectral_centroid_std": float(rng.uniform(100, 500)),
-            "zero_crossing_rate": float(rng.uniform(0.05, 0.25)),
-            "zero_crossing_rate_std": float(rng.uniform(0.01, 0.1)),
-            "spectral_rolloff": float(rng.uniform(2000, 5000)),
-            "spectral_rolloff_std": float(rng.uniform(200, 800)),
-            "rms_energy": float(rng.uniform(0.05, 0.3)),
-            "rms_energy_std": float(rng.uniform(0.01, 0.1)),
-            "spectral_bandwidth": float(rng.uniform(500, 1500)),
-            "spectral_contrast_mean": float(rng.uniform(5, 20)),
-            "spectral_contrast_std": float(rng.uniform(1, 5)),
-            "estimated_pitch": float(rng.uniform(150, 400)),
-            "estimated_pitch_std": float(rng.uniform(10, 80)),
-            "onset_strength_mean": float(rng.uniform(0.1, 0.8)),
-            "onset_strength_std": float(rng.uniform(0.05, 0.3)),
-            "onset_count": int(rng.randint(1, 20)),
-            "energy_low_band": float(rng.uniform(0.1, 0.6)),
-            "energy_mid_band": float(rng.uniform(0.2, 0.5)),
-            "energy_high_band": float(rng.uniform(0.1, 0.4)),
-        }
-        feature_vector = []
-        feature_vector.extend(features["mfcc_mean"])
-        feature_vector.extend(features["mfcc_std"])
-        feature_vector.extend(
-            [
-                features["spectral_centroid"],
-                features["spectral_centroid_std"],
-                features["zero_crossing_rate"],
-                features["zero_crossing_rate_std"],
-                features["spectral_rolloff"],
-                features["spectral_rolloff_std"],
-                features["rms_energy"],
-                features["rms_energy_std"],
-                features["spectral_bandwidth"],
-                features["spectral_contrast_mean"],
-                features["spectral_contrast_std"],
-                features["estimated_pitch"],
-                features["estimated_pitch_std"],
-                features["onset_strength_mean"],
-                features["onset_strength_std"],
-                float(features["onset_count"]),
-                features["energy_low_band"],
-                features["energy_mid_band"],
-                features["energy_high_band"],
-            ]
-        )
-        features["feature_vector"] = np.array(feature_vector, dtype=np.float32)
-        return features
-    except Exception as e:
-        logger.error(f"Mock feature generation failed: {e}")
-        return {
-            "mfcc_mean": np.zeros(13),
-            "mfcc_std": np.zeros(13),
-            "spectral_centroid": 1500.0,
-            "spectral_centroid_std": 200.0,
-            "zero_crossing_rate": 0.1,
-            "zero_crossing_rate_std": 0.05,
-            "spectral_rolloff": 3000.0,
-            "spectral_rolloff_std": 300.0,
-            "rms_energy": 0.15,
-            "rms_energy_std": 0.05,
-            "spectral_bandwidth": 800.0,
-            "spectral_contrast_mean": 10.0,
-            "spectral_contrast_std": 2.0,
-            "estimated_pitch": 250.0,
-            "estimated_pitch_std": 30.0,
-            "onset_strength_mean": 0.3,
-            "onset_strength_std": 0.1,
-            "onset_count": 5,
-            "energy_low_band": 0.4,
-            "energy_mid_band": 0.35,
-            "energy_high_band": 0.25,
-            "feature_vector": np.zeros(55, dtype=np.float32),
-        }
 
 
 def get_audio_duration(file_path):

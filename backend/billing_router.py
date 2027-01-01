@@ -304,9 +304,7 @@ async def billing_webhook(request: Request):
             if sub:
                 plan_id = sub.get("plan", "")
                 # Map plan ID back to our plan name (simplified)
-                logger.info(
-                    f"Subscription created: {subscription_id}, plan: {plan_id}"
-                )
+                logger.info(f"Subscription created: {subscription_id}, plan: {plan_id}")
 
     elif action == "subscription.updated":
         # Subscription updated - check cancel_at_period_end

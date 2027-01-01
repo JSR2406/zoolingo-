@@ -42,6 +42,7 @@ petcare_router = APIRouter(prefix="/api/petcare", tags=["petcare"])
 # Helpers
 # ---------------------------------------------------------------------------
 
+
 def _row_out(row) -> dict:
     """Turn a sqlite3.Row into a plain dict (for JSON-serialisable responses)."""
     return dict(row) if row else {}
@@ -82,12 +83,17 @@ def list_pets(current_user: dict = Depends(get_current_user)):
     """List all pets for the authenticated user."""
     user_id = str(current_user["id"])
     return [
-        _with_age(p) for p in query_all("SELECT * FROM pets WHERE user_id = ? ORDER BY name", (user_id,))
+        _with_age(p)
+        for p in query_all(
+            "SELECT * FROM pets WHERE user_id = ? ORDER BY name", (user_id,)
+        )
     ]
 
 
 @petcare_router.post("/pets", response_model=schemas.PetOut, status_code=201)
-def create_pet(payload: schemas.PetCreate, current_user: dict = Depends(get_current_user)):
+def create_pet(
+    payload: schemas.PetCreate, current_user: dict = Depends(get_current_user)
+):
     """Create a new pet profile for the authenticated user."""
     user_id = str(current_user["id"])
     _id = execute(
@@ -164,7 +170,9 @@ def delete_pet(pet_id: int, current_user: dict = Depends(get_current_user)):
 # ---------------------------------------------------------------------------
 
 
-@petcare_router.get("/pets/{pet_id}/vaccinations", response_model=list[schemas.VaccinationOut])
+@petcare_router.get(
+    "/pets/{pet_id}/vaccinations", response_model=list[schemas.VaccinationOut]
+)
 def list_vaccinations(pet_id: int, current_user: dict = Depends(get_current_user)):
     """List vaccinations for a pet (owner-isolated)."""
     user_id = str(current_user["id"])
@@ -178,7 +186,11 @@ def list_vaccinations(pet_id: int, current_user: dict = Depends(get_current_user
     ]
 
 
-@petcare_router.post("/pets/{pet_id}/vaccinations", response_model=schemas.VaccinationOut, status_code=201)
+@petcare_router.post(
+    "/pets/{pet_id}/vaccinations",
+    response_model=schemas.VaccinationOut,
+    status_code=201,
+)
 def create_vaccination(
     pet_id: int,
     payload: schemas.VaccinationCreate,
@@ -208,7 +220,10 @@ def delete_vaccination(vacc_id: int, current_user: dict = Depends(get_current_us
     """Delete a vaccination record (owner-isolated)."""
     user_id = str(current_user["id"])
     _get_vacc_or_404(vacc_id, user_id)
-    delete_row("DELETE FROM vaccination_records WHERE id = ? AND user_id = ?", (vacc_id, user_id))
+    delete_row(
+        "DELETE FROM vaccination_records WHERE id = ? AND user_id = ?",
+        (vacc_id, user_id),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -230,7 +245,9 @@ def list_weights(pet_id: int, current_user: dict = Depends(get_current_user)):
     ]
 
 
-@petcare_router.post("/pets/{pet_id}/weights", response_model=schemas.WeightOut, status_code=201)
+@petcare_router.post(
+    "/pets/{pet_id}/weights", response_model=schemas.WeightOut, status_code=201
+)
 def create_weight(
     pet_id: int,
     payload: schemas.WeightCreate,
@@ -253,7 +270,9 @@ def create_weight(
 # ---------------------------------------------------------------------------
 
 
-@petcare_router.get("/pets/{pet_id}/health-records", response_model=list[schemas.HealthRecordOut])
+@petcare_router.get(
+    "/pets/{pet_id}/health-records", response_model=list[schemas.HealthRecordOut]
+)
 def list_health_records(pet_id: int, current_user: dict = Depends(get_current_user)):
     """List health records for a pet (owner-isolated)."""
     user_id = str(current_user["id"])
@@ -267,7 +286,11 @@ def list_health_records(pet_id: int, current_user: dict = Depends(get_current_us
     ]
 
 
-@petcare_router.post("/pets/{pet_id}/health-records", response_model=schemas.HealthRecordOut, status_code=201)
+@petcare_router.post(
+    "/pets/{pet_id}/health-records",
+    response_model=schemas.HealthRecordOut,
+    status_code=201,
+)
 def create_health_record(
     pet_id: int,
     payload: schemas.HealthRecordCreate,
@@ -292,10 +315,14 @@ def create_health_record(
 
 
 @petcare_router.delete("/health-records/{record_id}", status_code=204)
-def delete_health_record(record_id: int, current_user: dict = Depends(get_current_user)):
+def delete_health_record(
+    record_id: int, current_user: dict = Depends(get_current_user)
+):
     """Delete a health record (owner-isolated)."""
     user_id = str(current_user["id"])
-    if not delete_row("DELETE FROM health_records WHERE id = ? AND user_id = ?", (record_id, user_id)):
+    if not delete_row(
+        "DELETE FROM health_records WHERE id = ? AND user_id = ?", (record_id, user_id)
+    ):
         raise HTTPException(status_code=404, detail="Health record not found")
 
 
@@ -304,7 +331,9 @@ def delete_health_record(record_id: int, current_user: dict = Depends(get_curren
 # ---------------------------------------------------------------------------
 
 
-@petcare_router.get("/pets/{pet_id}/care-schedules", response_model=list[schemas.CareScheduleOut])
+@petcare_router.get(
+    "/pets/{pet_id}/care-schedules", response_model=list[schemas.CareScheduleOut]
+)
 def list_care_schedules(pet_id: int, current_user: dict = Depends(get_current_user)):
     """List care schedules for a pet (owner-isolated)."""
     user_id = str(current_user["id"])
@@ -320,7 +349,11 @@ def list_care_schedules(pet_id: int, current_user: dict = Depends(get_current_us
     return out
 
 
-@petcare_router.post("/pets/{pet_id}/care-schedules", response_model=schemas.CareScheduleOut, status_code=201)
+@petcare_router.post(
+    "/pets/{pet_id}/care-schedules",
+    response_model=schemas.CareScheduleOut,
+    status_code=201,
+)
 def create_care_schedule(
     pet_id: int,
     payload: schemas.CareScheduleCreate,
@@ -348,7 +381,9 @@ def create_care_schedule(
     return d
 
 
-@petcare_router.put("/care-schedules/{schedule_id}", response_model=schemas.CareScheduleOut)
+@petcare_router.put(
+    "/care-schedules/{schedule_id}", response_model=schemas.CareScheduleOut
+)
 def update_care_schedule(
     schedule_id: int,
     payload: schemas.CareScheduleUpdate,
@@ -373,13 +408,17 @@ def update_care_schedule(
     values.append(schedule_id)
     if sets:
         sets.append("updated_at = datetime('now')")
-        execute(f"UPDATE care_schedules SET {', '.join(sets)} WHERE id = ?", tuple(values))
+        execute(
+            f"UPDATE care_schedules SET {', '.join(sets)} WHERE id = ?", tuple(values)
+        )
     d = dict(query_one("SELECT * FROM care_schedules WHERE id = ?", (schedule_id,)))
     d["status"] = expert_engine.schedule_status(d)
     return d
 
 
-@petcare_router.post("/care-schedules/{schedule_id}/complete", response_model=schemas.CareScheduleOut)
+@petcare_router.post(
+    "/care-schedules/{schedule_id}/complete", response_model=schemas.CareScheduleOut
+)
 def complete_care_schedule(
     schedule_id: int,
     current_user: dict = Depends(get_current_user),
@@ -423,7 +462,10 @@ def delete_care_schedule(
 ):
     """Delete a care schedule (owner-isolated)."""
     user_id = str(current_user["id"])
-    if not delete_row("DELETE FROM care_schedules WHERE id = ? AND user_id = ?", (schedule_id, user_id)):
+    if not delete_row(
+        "DELETE FROM care_schedules WHERE id = ? AND user_id = ?",
+        (schedule_id, user_id),
+    ):
         raise HTTPException(status_code=404, detail="Care schedule not found")
 
 
@@ -432,7 +474,9 @@ def delete_care_schedule(
 # ---------------------------------------------------------------------------
 
 
-@petcare_router.get("/medication-schedules", response_model=list[schemas.MedicationScheduleOut])
+@petcare_router.get(
+    "/medication-schedules", response_model=list[schemas.MedicationScheduleOut]
+)
 def list_medication_schedules(
     pet_id: Optional[int] = Query(None),
     current_user: dict = Depends(get_current_user),
@@ -457,7 +501,11 @@ def list_medication_schedules(
     ]
 
 
-@petcare_router.post("/medication-schedules", response_model=schemas.MedicationScheduleOut, status_code=201)
+@petcare_router.post(
+    "/medication-schedules",
+    response_model=schemas.MedicationScheduleOut,
+    status_code=201,
+)
 def create_medication_schedule(
     payload: schemas.MedicationScheduleCreate,
     current_user: dict = Depends(get_current_user),
@@ -482,7 +530,9 @@ def create_medication_schedule(
     return dict(query_one("SELECT * FROM medication_schedules WHERE id = ?", (_id,)))
 
 
-@petcare_router.put("/medication-schedules/{schedule_id}", response_model=schemas.MedicationScheduleOut)
+@petcare_router.put(
+    "/medication-schedules/{schedule_id}", response_model=schemas.MedicationScheduleOut
+)
 def update_medication_schedule(
     schedule_id: int,
     payload: schemas.MedicationScheduleUpdate,
@@ -490,12 +540,21 @@ def update_medication_schedule(
 ):
     """Update a medication schedule (owner-isolated)."""
     user_id = str(current_user["id"])
-    row = query_one("SELECT user_id FROM medication_schedules WHERE id = ?", (schedule_id,))
+    row = query_one(
+        "SELECT user_id FROM medication_schedules WHERE id = ?", (schedule_id,)
+    )
     if not row or row["user_id"] != user_id:
         raise HTTPException(status_code=404, detail="Medication schedule not found")
     sets = []
     values = []
-    for f in ["medication_name", "dosage", "frequency", "time_of_day", "next_due_on", "active"]:
+    for f in [
+        "medication_name",
+        "dosage",
+        "frequency",
+        "time_of_day",
+        "next_due_on",
+        "active",
+    ]:
         v = getattr(payload, f)
         if v is not None:
             if f == "next_due_on":
@@ -514,7 +573,9 @@ def update_medication_schedule(
             f"UPDATE medication_schedules SET {', '.join(sets)} WHERE id = ?",
             tuple(values),
         )
-    return dict(query_one("SELECT * FROM medication_schedules WHERE id = ?", (schedule_id,)))
+    return dict(
+        query_one("SELECT * FROM medication_schedules WHERE id = ?", (schedule_id,))
+    )
 
 
 @petcare_router.delete("/medication-schedules/{schedule_id}", status_code=204)
@@ -523,7 +584,10 @@ def delete_medication_schedule(
 ):
     """Delete a medication schedule (owner-isolated)."""
     user_id = str(current_user["id"])
-    if not delete_row("DELETE FROM medication_schedules WHERE id = ? AND user_id = ?", (schedule_id, user_id)):
+    if not delete_row(
+        "DELETE FROM medication_schedules WHERE id = ? AND user_id = ?",
+        (schedule_id, user_id),
+    ):
         raise HTTPException(status_code=404, detail="Medication schedule not found")
 
 
@@ -572,7 +636,9 @@ def create_reminder(
         (
             user_id,
             payload.pet_id,
-            payload.medication_schedule_id if hasattr(payload, 'medication_schedule_id') else None,
+            payload.medication_schedule_id
+            if hasattr(payload, "medication_schedule_id")
+            else None,
             payload.title,
             payload.description,
             payload.kind,
@@ -598,7 +664,15 @@ def update_reminder(
         raise HTTPException(status_code=404, detail="Reminder not found")
     sets = []
     values = []
-    for f in ["title", "description", "kind", "target_date", "delivered_at", "delivery_method", "status"]:
+    for f in [
+        "title",
+        "description",
+        "kind",
+        "target_date",
+        "delivered_at",
+        "delivery_method",
+        "status",
+    ]:
         v = getattr(payload, f)
         if v is not None:
             if f == "target_date":
@@ -618,12 +692,12 @@ def update_reminder(
 
 
 @petcare_router.delete("/reminders/{reminder_id}", status_code=204)
-def delete_reminder(
-    reminder_id: int, current_user: dict = Depends(get_current_user)
-):
+def delete_reminder(reminder_id: int, current_user: dict = Depends(get_current_user)):
     """Delete a reminder (owner-isolated)."""
     user_id = str(current_user["id"])
-    if not delete_row("DELETE FROM reminders WHERE id = ? AND user_id = ?", (reminder_id, user_id)):
+    if not delete_row(
+        "DELETE FROM reminders WHERE id = ? AND user_id = ?", (reminder_id, user_id)
+    ):
         raise HTTPException(status_code=404, detail="Reminder not found")
 
 
@@ -672,7 +746,9 @@ def create_vet(
 def delete_vet(vet_id: int, current_user: dict = Depends(get_current_user)):
     """Delete a vet contact (owner-isolated)."""
     user_id = str(current_user["id"])
-    if not delete_row("DELETE FROM vet_contacts WHERE id = ? AND user_id = ?", (vet_id, user_id)):
+    if not delete_row(
+        "DELETE FROM vet_contacts WHERE id = ? AND user_id = ?", (vet_id, user_id)
+    ):
         raise HTTPException(status_code=404, detail="Vet contact not found")
 
 
@@ -702,7 +778,9 @@ def list_conversations(
     return [dict(r) for r in rows]
 
 
-@petcare_router.post("/conversations", response_model=schemas.ConversationOut, status_code=201)
+@petcare_router.post(
+    "/conversations", response_model=schemas.ConversationOut, status_code=201
+)
 def create_conversation(
     payload: schemas.ConversationCreate,
     current_user: dict = Depends(get_current_user),
@@ -717,7 +795,9 @@ def create_conversation(
     return dict(query_one("SELECT * FROM conversations WHERE id = ?", (_id,)))
 
 
-@petcare_router.get("/conversations/{conversation_id}", response_model=schemas.ConversationOut)
+@petcare_router.get(
+    "/conversations/{conversation_id}", response_model=schemas.ConversationOut
+)
 def get_conversation(
     conversation_id: int,
     current_user: dict = Depends(get_current_user),
@@ -740,12 +820,20 @@ def delete_conversation(
 ):
     """Delete a conversation and all its messages (owner-isolated)."""
     user_id = str(current_user["id"])
-    delete_row("DELETE FROM messages WHERE conversation_id = ? AND user_id = ?", (conversation_id, user_id))
-    if not delete_row("DELETE FROM conversations WHERE id = ? AND user_id = ?", (conversation_id, user_id)):
+    delete_row(
+        "DELETE FROM messages WHERE conversation_id = ? AND user_id = ?",
+        (conversation_id, user_id),
+    )
+    if not delete_row(
+        "DELETE FROM conversations WHERE id = ? AND user_id = ?",
+        (conversation_id, user_id),
+    ):
         raise HTTPException(status_code=404, detail="Conversation not found")
 
 
-@petcare_router.patch("/conversations/{conversation_id}", response_model=schemas.ConversationOut)
+@petcare_router.patch(
+    "/conversations/{conversation_id}", response_model=schemas.ConversationOut
+)
 def rename_conversation(
     conversation_id: int,
     payload: schemas.ConversationRename,
@@ -763,7 +851,9 @@ def rename_conversation(
         "UPDATE conversations SET title = ?, updated_at = datetime('now') WHERE id = ?",
         (payload.title, conversation_id),
     )
-    return dict(query_one("SELECT * FROM conversations WHERE id = ?", (conversation_id,)))
+    return dict(
+        query_one("SELECT * FROM conversations WHERE id = ?", (conversation_id,))
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -771,7 +861,9 @@ def rename_conversation(
 # ---------------------------------------------------------------------------
 
 
-@petcare_router.get("/conversations/{conversation_id}/messages", response_model=list[schemas.MessageOut])
+@petcare_router.get(
+    "/conversations/{conversation_id}/messages", response_model=list[schemas.MessageOut]
+)
 def list_messages(
     conversation_id: int,
     current_user: dict = Depends(get_current_user),
@@ -795,7 +887,11 @@ def list_messages(
     ]
 
 
-@petcare_router.post("/conversations/{conversation_id}/messages", response_model=schemas.MessageOut, status_code=201)
+@petcare_router.post(
+    "/conversations/{conversation_id}/messages",
+    response_model=schemas.MessageOut,
+    status_code=201,
+)
 def create_message(
     conversation_id: int,
     payload: schemas.MessageCreate,
@@ -803,7 +899,10 @@ def create_message(
 ):
     """Create a message in a conversation (owner-isolated)."""
     user_id = str(current_user["id"])
-    row = query_one("SELECT id, pet_id FROM conversations WHERE id = ? AND user_id = ?", (conversation_id, user_id))
+    row = query_one(
+        "SELECT id, pet_id FROM conversations WHERE id = ? AND user_id = ?",
+        (conversation_id, user_id),
+    )
     if row is None:
         raise HTTPException(status_code=404, detail="Conversation not found")
     pet_id = row["pet_id"]
@@ -811,7 +910,10 @@ def create_message(
         "INSERT INTO messages (conversation_id, user_id, role, content) VALUES (?,?,?,?)",
         (conversation_id, user_id, payload.role, payload.content),
     )
-    execute("UPDATE conversations SET updated_at = datetime('now') WHERE id = ?", (conversation_id,))
+    execute(
+        "UPDATE conversations SET updated_at = datetime('now') WHERE id = ?",
+        (conversation_id,),
+    )
     return dict(query_one("SELECT * FROM messages WHERE id = ?", (_id,)))
 
 
@@ -820,7 +922,9 @@ def create_message(
 # ---------------------------------------------------------------------------
 
 
-@petcare_router.get("/voice-conversions", response_model=list[schemas.VoiceConversionOut])
+@petcare_router.get(
+    "/voice-conversions", response_model=list[schemas.VoiceConversionOut]
+)
 def list_voice_conversions(
     pet_id: Optional[int] = Query(None),
     conversation_id: Optional[int] = Query(None),
@@ -941,16 +1045,33 @@ def log_location(
     """Log a GPS location point for the current user's pet."""
     user_id = str(current_user["id"])
     # Use the first pet if multiple exist; in production would be per-pet selection
-    pet_row = query_one("SELECT id FROM pets WHERE user_id = ? ORDER BY name LIMIT 1", (user_id,))
+    pet_row = query_one(
+        "SELECT id FROM pets WHERE user_id = ? ORDER BY name LIMIT 1", (user_id,)
+    )
     if pet_row is None:
         raise HTTPException(status_code=404, detail="No pet found for user")
     pet_id = pet_row["id"]
     execute(
         "INSERT INTO locations (user_id, pet_id, latitude, longitude, accuracy, altitude, speed, heading, provider, is_simulator) "
         "VALUES (?,?,?,?,?,?,?,?,?,0)",
-        (user_id, pet_id, latitude, longitude, accuracy, altitude, speed, heading, provider),
+        (
+            user_id,
+            pet_id,
+            latitude,
+            longitude,
+            accuracy,
+            altitude,
+            speed,
+            heading,
+            provider,
+        ),
     )
-    return {"status": "logged", "pet_id": pet_id, "latitude": latitude, "longitude": longitude}
+    return {
+        "status": "logged",
+        "pet_id": pet_id,
+        "latitude": latitude,
+        "longitude": longitude,
+    }
 
 
 @petcare_router.get("/locations")
@@ -991,12 +1112,16 @@ def check_geofence(current_user: dict = Depends(get_current_user)) -> dict:
     acc = row["accuracy"]
 
     # Simulator exclusion: high accuracy variance or known simulator patterns
-    is_simulator_flag = row["is_simulator"] or (acc > 100 and lat in (-74, 74) and lon in (-180, 180))
+    is_simulator_flag = row["is_simulator"] or (
+        acc > 100 and lat in (-74, 74) and lon in (-180, 180)
+    )
 
     advisory = ""
     if is_simulator_flag:
-        advisory = ("Simulator location detected - ignoring for production safety. "
-                    "Use the mobile app for real GPS data.")
+        advisory = (
+            "Simulator location detected - ignoring for production safety. "
+            "Use the mobile app for real GPS data."
+        )
 
     return {
         "in_geofence": not is_simulator_flag,
@@ -1016,7 +1141,12 @@ def check_geofence(current_user: dict = Depends(get_current_user)) -> dict:
 def dashboard(current_user: dict = Depends(get_current_user)):
     """Aggregate overview: pets, due vaccines, due care tasks, emergency vets."""
     user_id = str(current_user["id"])
-    pets = [_with_age(p) for p in query_all("SELECT * FROM pets WHERE user_id = ? ORDER BY name", (user_id,))]
+    pets = [
+        _with_age(p)
+        for p in query_all(
+            "SELECT * FROM pets WHERE user_id = ? ORDER BY name", (user_id,)
+        )
+    ]
     due_vax = []
     due_care = []
 

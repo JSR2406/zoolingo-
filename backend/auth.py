@@ -60,6 +60,7 @@ security = HTTPBearer(auto_error=False)
 # JWT helpers
 # ---------------------------------------------------------------------------
 
+
 def decode_supabase_token(token: str) -> Optional[Dict[str, object]]:
     """Decode and verify a Supabase Auth JWT.
 
@@ -124,6 +125,7 @@ def create_user_profile(
 # ---------------------------------------------------------------------------
 # FastAPI dependency
 # ---------------------------------------------------------------------------
+
 
 async def get_current_user(
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
@@ -299,7 +301,9 @@ def confirm_conversion(user: dict, reservation_id: str) -> None:
         return
 
     reservations[reservation_id]["status"] = "confirmed"
-    reservations[reservation_id]["confirmed_at"] = datetime.now(timezone.utc).isoformat()
+    reservations[reservation_id]["confirmed_at"] = datetime.now(
+        timezone.utc
+    ).isoformat()
 
     user["conversions_used"] = get_user_conversions_used(user) + 1
 
@@ -313,4 +317,6 @@ def release_conversion(user: dict, reservation_id: str) -> None:
     reservations = user.get("reservations", {})
     if reservation_id in reservations:
         reservations[reservation_id]["status"] = "released"
-        reservations[reservation_id]["released_at"] = datetime.now(timezone.utc).isoformat()
+        reservations[reservation_id]["released_at"] = datetime.now(
+            timezone.utc
+        ).isoformat()

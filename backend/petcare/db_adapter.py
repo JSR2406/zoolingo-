@@ -229,7 +229,9 @@ class SupabaseAdapter(DatabaseAdapter):
         url = os.getenv("SUPABASE_URL")
         key = os.getenv("SUPABASE_SERVICE_ROLE_KEY") or os.getenv("SUPABASE_ANON_KEY")
         if not url or not key:
-            raise ValueError("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY/ANON_KEY required")
+            raise ValueError(
+                "SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY/ANON_KEY required"
+            )
 
         self._client = create_client(url, key)
         self._tables = {

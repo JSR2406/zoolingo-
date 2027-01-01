@@ -118,7 +118,7 @@ const HistoryPanel = ({ history, onPlayAudio, onClearHistory, isOpen, onClose })
                                                     </p>
                                                     <div className="flex items-center gap-2 mt-2">
                                                         <span className="text-xs text-primary">
-                                                            {Math.round(item.confidence * 100)}% confidence
+                                                            {item.demo_mode ? "Scripted example · not measured" : Number.isFinite(item.confidence) ? `Audio-event score: ${Math.round(item.confidence * 100)} / 100 (uncalibrated)` : "No measured score"}
                                                         </span>
                                                         {item.audio_url && (
                                                             <button

@@ -55,19 +55,13 @@ jobs:
         working-directory: ./backend
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements-core.txt
-
-      - name: Install optional ML dependencies (non-fatal)
-        working-directory: ./backend
-        run: |
-          pip install -r requirements-ml.txt || echo "ML deps unavailable — heuristic fallback will be used"
+          pip install --only-binary=av -r requirements-core.txt
+          pip check
 
       - name: Run tests
         working-directory: ./backend
         env:
-          MURF_API_KEY: test_key
           ENVIRONMENT: test
-          SARVAM_API_KEY: test_key
         run: |
           python --version
           pip list
@@ -169,18 +163,18 @@ jobs:
         working-directory: ./backend
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements-core.txt
+          pip install --only-binary=av -r requirements-core.txt
 
       - name: Install optional ML dependencies (non-fatal)
         working-directory: ./backend
         run: |
-          pip install -r requirements-ml.txt || echo "ML deps unavailable — heuristic fallback will be used"
+          pip install -r requirements-ml.txt || echo "::warning::Optional ML packages unavailable; model inference has not been validated"
 
       - name: Verify YAMNet class map present
         working-directory: ./backend
         run: |
           if [ ! -f models/yamnet_class_map.csv ]; then
-            echo "::warning::models/yamnet_class_map.csv missing — YAMNet will download it at first cold start"
+            echo "::warning::models/yamnet_class_map.csv missing — Runtime model assets must be provisioned explicitly"
           else
             echo "✅ YAMNet class map present"
           fi

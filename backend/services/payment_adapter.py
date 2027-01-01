@@ -50,9 +50,7 @@ class PaymentAdapter(ABC):
         """Cancel a subscription."""
 
     @abstractmethod
-    def verify_webhook_signature(
-        self, payload: bytes, signature: str
-    ) -> bool:
+    def verify_webhook_signature(self, payload: bytes, signature: str) -> bool:
         """Verify webhook signature from the payment provider."""
 
     @abstractmethod
@@ -123,9 +121,7 @@ class StripeAdapter(PaymentAdapter):
             "provider": "stripe",
         }
 
-    def verify_webhook_signature(
-        self, payload: bytes, signature: str
-    ) -> bool:
+    def verify_webhook_signature(self, payload: bytes, signature: str) -> bool:
         try:
             self._stripe.Webhook.construct_event(
                 payload, signature, self._webhook_secret
@@ -253,7 +249,9 @@ class RazorpayAdapter(PaymentAdapter):
         }
 
     def cancel_subscription(self, subscription_id: str) -> Dict[str, Any]:
-        sub = self._client.subscription.cancel(subscription_id, cancel_at_period_end=True)
+        sub = self._client.subscription.cancel(
+            subscription_id, cancel_at_period_end=True
+        )
         return {
             "subscription_id": sub.id,
             "status": sub.status,
@@ -261,9 +259,7 @@ class RazorpayAdapter(PaymentAdapter):
             "provider": "razorpay",
         }
 
-    def verify_webhook_signature(
-        self, payload: bytes, signature: str
-    ) -> bool:
+    def verify_webhook_signature(self, payload: bytes, signature: str) -> bool:
         try:
             self._client.utility.verify_webhook_signature(
                 {

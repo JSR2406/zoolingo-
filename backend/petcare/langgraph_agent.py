@@ -25,6 +25,7 @@ logger = logging.getLogger(__name__)
 # Typed graph state
 # ---------------------------------------------------------------------------
 
+
 class AgentState(Dict[str, Any]):
     """Typed state for the LangGraph pet care agent.
 
@@ -48,14 +49,14 @@ class AgentState(Dict[str, Any]):
 # ---------------------------------------------------------------------------
 
 FREE_TIER_LIMITS = {
-    "total_conversions": 2,       # one-time allowance per user
-    "conversions_used": 0,        # tracked per user (would be Supabase/RDB in prod)
+    "total_conversions": 2,  # one-time allowance per user
+    "conversions_used": 0,  # tracked per user (would be Supabase/RDB in prod)
     "care_schedules_unlimited": False,
     "voice_translation_unlimited": False,
 }
 
-PRO_TIER_PRICE = 599  #₹/month
-PREMIUM_TIER_PRICE = 1599  #₹/month
+PRO_TIER_PRICE = 599  # ₹/month
+PREMIUM_TIER_PRICE = 1599  # ₹/month
 
 
 def _check_tool_access(
@@ -86,6 +87,7 @@ def _check_tool_access(
 # Tool: pet lookup
 # ---------------------------------------------------------------------------
 
+
 def get_pet_info(state: AgentState, pet_id: int) -> dict:
     """Look up a pet by ID (owner-isolated). Returns pet dict or raises 404."""
     from backend.petcare.database import query_one, get_conn
@@ -103,6 +105,7 @@ def get_pet_info(state: AgentState, pet_id: int) -> dict:
 # ---------------------------------------------------------------------------
 # Tool: care schedules
 # ---------------------------------------------------------------------------
+
 
 def list_care_schedules_tool(state: AgentState, pet_id: int) -> list:
     """List care schedules for a pet (owner-isolated)."""
@@ -160,17 +163,23 @@ def update_care_schedule_tool(
     fields = []
     values = []
     if task is not None:
-        fields.append("task = ?"); values.append(task)
+        fields.append("task = ?")
+        values.append(task)
     if category is not None:
-        fields.append("category = ?"); values.append(category)
+        fields.append("category = ?")
+        values.append(category)
     if frequency is not None:
-        fields.append("frequency = ?"); values.append(frequency)
+        fields.append("frequency = ?")
+        values.append(frequency)
     if time_of_day is not None:
-        fields.append("time_of_day = ?"); values.append(time_of_day)
+        fields.append("time_of_day = ?")
+        values.append(time_of_day)
     if next_due_on is not None:
-        fields.append("next_due_on = ?"); values.append(next_due_on)
+        fields.append("next_due_on = ?")
+        values.append(next_due_on)
     if active is not None:
-        fields.append("active = ?"); values.append(active)
+        fields.append("active = ?")
+        values.append(active)
     values.append(schedule_id)
 
     if not fields:
@@ -226,6 +235,7 @@ def complete_care_schedule_tool(state: AgentState, schedule_id: int) -> dict:
 # Tool: health records
 # ---------------------------------------------------------------------------
 
+
 def list_health_records_tool(state: AgentState, pet_id: int) -> list:
     """List health records for a pet."""
     from backend.petcare.database import query_all
@@ -266,7 +276,10 @@ def create_health_record_tool(
 # Tool: voice conversion / TTS
 # ---------------------------------------------------------------------------
 
-def list_voice_conversions_tool(state: AgentState, pet_id: Optional[int] = None) -> list:
+
+def list_voice_conversions_tool(
+    state: AgentState, pet_id: Optional[int] = None
+) -> list:
     """List voice conversion events for a pet."""
     from backend.petcare.database import query_all
 
@@ -292,7 +305,7 @@ def create_voice_conversion_tool(
     language: str = "en-IN",
 ) -> dict:
     """Create a voice conversion event. Quota-gated on Free tier."""
-    from backend.petcare.database import execute
+    from backend.petcare.database import execute, query_one
 
     # Check free-tier conversion quota atomically
     if state["plan_tier"] == "free":
@@ -340,6 +353,7 @@ def create_voice_conversion_tool(
 # Tool: vaccination management
 # ---------------------------------------------------------------------------
 
+
 def list_vaccinations_tool(state: AgentState, pet_id: int) -> list:
     """List vaccination records for a pet."""
     from backend.petcare.database import query_all
@@ -381,6 +395,7 @@ def create_vaccination_tool(
 # Tool: weight logging
 # ---------------------------------------------------------------------------
 
+
 def create_weight_log_tool(
     state: AgentState,
     weight_kg: float,
@@ -406,6 +421,7 @@ def create_weight_log_tool(
 # Router: build the LangGraph graph
 # ---------------------------------------------------------------------------
 
+
 def _make_tool_fn(name: str, fn):
     """Wrap a tool function so LangGraph can discover its name and schema."""
 
@@ -428,7 +444,9 @@ def build_graph() -> Graph:
     # --- Input / handoff ---
 
     @graph.agent_input
-    async def receive_user_input(state: AgentState, question: str, **kwargs: Any) -> AgentState:
+    async def receive_user_input(
+        state: AgentState, question: str, **kwargs: Any
+    ) -> AgentState:
         """Receive the user's question and current context."""
         # Merge any incoming kwargs (e.g., pet_id, conversation_id) into state
         state = dict(state)
@@ -459,7 +477,9 @@ def build_graph() -> Graph:
                 "id": pet["id"] if pet else None,
                 "name": pet["name"] if pet else None,
                 "species": pet["species"] if pet else None,
-            } if pet else None,
+            }
+            if pet
+            else None,
         }
 
     # --- Care schedule tools (gated by plan tier) ---
@@ -478,12 +498,16 @@ def build_graph() -> Graph:
     ) -> dict:
         """Create a care schedule — may require user confirmation."""
         # Check access
-        access_error = _check_tool_access(state, "create_care_schedule", {
-            "task": task,
-            "category": category,
-            "frequency": frequency,
-            "time_of_day": time_of_day,
-        })
+        access_error = _check_tool_access(
+            state,
+            "create_care_schedule",
+            {
+                "task": task,
+                "category": category,
+                "frequency": frequency,
+                "time_of_day": time_of_day,
+            },
+        )
         if access_error:
             return {"error": access_error}
 
@@ -508,7 +532,9 @@ def build_graph() -> Graph:
         state: AgentState, schedule_id: int
     ) -> dict:
         """Mark a care task done — requires confirmation check."""
-        access_error = _check_tool_access(state, "complete_care_schedule", {"schedule_id": schedule_id})
+        access_error = _check_tool_access(
+            state, "complete_care_schedule", {"schedule_id": schedule_id}
+        )
         if access_error:
             return {"error": access_error}
 
@@ -534,11 +560,15 @@ def build_graph() -> Graph:
         title: str,
         description: str = "",
     ) -> dict:
-        access_error = _check_tool_access(state, "create_health_record", {
-            "record_type": record_type,
-            "title": title,
-            "description": description,
-        })
+        access_error = _check_tool_access(
+            state,
+            "create_health_record",
+            {
+                "record_type": record_type,
+                "title": title,
+                "description": description,
+            },
+        )
         if access_error:
             return {"error": access_error}
         return create_health_record_tool(state, record_type, title, description)
@@ -556,11 +586,15 @@ def build_graph() -> Graph:
         administered_on: str,
         next_due_on: str,
     ) -> dict:
-        access_error = _check_tool_access(state, "create_vaccination", {
-            "name": name,
-            "administered_on": administered_on,
-            "next_due_on": next_due_on,
-        })
+        access_error = _check_tool_access(
+            state,
+            "create_vaccination",
+            {
+                "name": name,
+                "administered_on": administered_on,
+                "next_due_on": next_due_on,
+            },
+        )
         if access_error:
             return {"error": access_error}
         # Vaccinations are allowed on Free tier (read + write both allowed for health-critical)
@@ -572,10 +606,14 @@ def build_graph() -> Graph:
     async def create_weight_log_tool_fn(
         state: AgentState, weight_kg: float, logged_on: str = ""
     ) -> dict:
-        access_error = _check_tool_access(state, "create_weight_log", {
-            "weight_kg": weight_kg,
-            "logged_on": logged_on,
-        })
+        access_error = _check_tool_access(
+            state,
+            "create_weight_log",
+            {
+                "weight_kg": weight_kg,
+                "logged_on": logged_on,
+            },
+        )
         if access_error:
             return {"error": access_error}
         return create_weight_log_tool(state, weight_kg, logged_on)
@@ -596,18 +634,24 @@ def build_graph() -> Graph:
         On Free: reserves one of 2 total conversions; confirms after TTS succeeds.
         On Pro/Premium: unlimited, status goes directly to 'success'.
         """
-        access_error = _check_tool_access(state, "create_voice_conversion", {
-            "animal": animal,
-            "emotion": emotion,
-            "interpretation": interpretation,
-            "interpretation_score": interpretation_score,
-            "language": language,
-        })
+        access_error = _check_tool_access(
+            state,
+            "create_voice_conversion",
+            {
+                "animal": animal,
+                "emotion": emotion,
+                "interpretation": interpretation,
+                "interpretation_score": interpretation_score,
+                "language": language,
+            },
+        )
         if access_error:
             return {"error": access_error}
 
         # Free tier: check quota, then reserve; Pro/Premium: unlimited
         if state["plan_tier"] == "free":
+            from backend.petcare.database import query_one
+
             existing = query_one(
                 "SELECT COUNT(*) AS n FROM voice_conversions WHERE user_id = ?",
                 (state["user_id"],),
@@ -621,6 +665,7 @@ def build_graph() -> Graph:
                 }
             # Free: set status to 'reserved' — will be confirmed after TTS succeeds
             from backend.petcare.database import execute
+
             _id = execute(
                 "INSERT INTO voice_conversions (user_id, pet_id, animal, emotion, interpretation, interpretation_score, language, status, created_at) "
                 "VALUES (?,?,?,?,?,?,?,?,datetime('now'))",
@@ -646,6 +691,7 @@ def build_graph() -> Graph:
 
         # Pro/Premium: unlimited, status = 'success'
         from backend.petcare.database import execute
+
         _id = execute(
             "INSERT INTO voice_conversions (user_id, pet_id, animal, emotion, interpretation, interpretation_score, language, status, created_at) "
             "VALUES (?,?,?,?,?,?,?,?,datetime('now'))",
@@ -683,7 +729,10 @@ def build_graph() -> Graph:
         from backend.petcare import expert_engine as ee
 
         # Pet info
-        pet_row = query_one("SELECT * FROM pets WHERE id = ? AND user_id = ?", (pet_id, state["user_id"]))
+        pet_row = query_one(
+            "SELECT * FROM pets WHERE id = ? AND user_id = ?",
+            (pet_id, state["user_id"]),
+        )
         if pet_row is None:
             return {"error": "Pet not found"}
 
@@ -705,7 +754,7 @@ def build_graph() -> Graph:
             {
                 "task": s["task"],
                 "category": s["category"],
-                "status": expert_engine.schedule_status(s),
+                "status": ee.schedule_status(s),
                 "next_due_on": s["next_due_on"],
             }
             for s in srows
@@ -716,7 +765,9 @@ def build_graph() -> Graph:
             "SELECT * FROM weight_log WHERE pet_id = ? AND user_id = ? ORDER BY logged_on DESC LIMIT 3",
             (pet_id, state["user_id"]),
         )
-        weight_log = [{"weight_kg": r["weight_kg"], "logged_on": r["logged_on"]} for r in wrows]
+        weight_log = [
+            {"weight_kg": r["weight_kg"], "logged_on": r["logged_on"]} for r in wrows
+        ]
 
         return {
             "name": pet_dict["name"],
@@ -772,6 +823,7 @@ def build_graph() -> Graph:
 # ---------------------------------------------------------------------------
 # Agent runner helper
 # ---------------------------------------------------------------------------
+
 
 def run_agent(
     user_id: str,
@@ -839,9 +891,12 @@ def run_agent(
 if __name__ == "__main__":
     # Minimal smoke test — run with: python -m backend.petcare.langgraph_agent
     import sys
+
     user_id = sys.argv[1] if len(sys.argv) > 1 else "demo_user_001"
     plan_tier = sys.argv[2] if len(sys.argv) > 2 else "free"
-    question = " ".join(sys.argv[3:]) if len(sys.argv) > 3 else "What should I feed my dog?"
+    question = (
+        " ".join(sys.argv[3:]) if len(sys.argv) > 3 else "What should I feed my dog?"
+    )
 
     result = run_agent(user_id, plan_tier, question, pet_id=1)
     print(json.dumps(result, indent=2, ensure_ascii=False, default=str))

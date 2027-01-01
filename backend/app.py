@@ -1,7 +1,18 @@
 import os
 import logging
+import math
 import base64
-from fastapi import FastAPI, UploadFile, File, HTTPException, Request, Form, Query, Depends, status
+from fastapi import (
+    FastAPI,
+    UploadFile,
+    File,
+    HTTPException,
+    Request,
+    Form,
+    Query,
+    Depends,
+    status,
+)
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -9,7 +20,6 @@ import shutil
 import uuid
 from datetime import datetime
 from typing import Optional
-import random
 
 from config import config, SERVERLESS
 from services.audio_processor import load_and_preprocess_audio
@@ -26,7 +36,7 @@ from services.sarvam_integration import (
 from services.sarvam_llm import llm_translator
 from services.elevenlabs_demo import all_sounds
 from services.elevenlabs_sfx import sfx_client
-from petcare.database import init_db, _use_supabase, _supabase
+from petcare.database import init_db, _use_supabase, _supabase, get_conn
 from petcare.router import petcare_router
 from auth_router import router as auth_router
 from billing_router import router as billing_router
@@ -152,11 +162,15 @@ if config.ENVIRONMENT == "production":
     if not config.SARVAM_API_KEY:
         logger.warning("SARVAM_API_KEY not set — TTS/translation will be degraded")
     if not config.ELEVENLABS_API_KEY:
-        logger.warning("ELEVENLABS_API_KEY not set — demo sound effects will be unavailable")
+        logger.warning(
+            "ELEVENLABS_API_KEY not set — demo sound effects will be unavailable"
+        )
     if not config.MURF_API_KEY:
         logger.warning("MURF_API_KEY not set — TTS fallback unavailable")
     if not config.SUPABASE_URL:
-        logger.warning("SUPABASE_URL not set — using in-memory SQLite (data resets on cold start)")
+        logger.warning(
+            "SUPABASE_URL not set — using in-memory SQLite (data resets on cold start)"
+        )
     if not config.SUPABASE_JWT_SECRET:
         logger.warning("SUPABASE_JWT_SECRET not set — running in demo auth mode")
 
@@ -271,7 +285,7 @@ async def health_check():
             "elevenlabs_sfx": "operational"
             if config.ELEVENLABS_API_KEY
             else "degraded",
-            "classifier": "operational",
+            "classifier": "degraded",
         },
     }
 
@@ -291,11 +305,14 @@ async def health_check():
         except Exception:
             health_status["services"]["database"] = "degraded"
 
-    # Check if model is loaded
-    if hasattr(classifier, "model") and classifier.model is not None:
-        health_status["services"]["ml_model"] = "loaded"
+    # Health must not load model weights or claim readiness for unavailable inference.
+    if yamnet_classifier._model is not None:
+        health_status["services"]["classifier"] = "loaded"
+        health_status["services"]["ml_model"] = "loaded_unvalidated"
+    elif yamnet_classifier.model_url and os.path.isdir(yamnet_classifier.model_url):
+        health_status["services"]["ml_model"] = "configured_not_loaded"
     else:
-        health_status["services"]["ml_model"] = "using_fallback"
+        health_status["services"]["ml_model"] = "local_model_unavailable"
 
     # Overall status
     if any(v == "degraded" for v in health_status["services"].values()):
@@ -414,7 +431,10 @@ async def process_audio(
         logger.info("Extracting audio features...")
         features = load_and_preprocess_audio(file_path)
         if features is None:
-            raise HTTPException(status_code=400, detail="Could not process audio file")
+            raise HTTPException(
+                status_code=400,
+                detail="Audio unavailable, too short, unreadable or silent. No translation or conversion used.",
+            )
 
         # 2. Classify Emotion/Intent (real YAMNet AudioSet model first, legacy fallback)
         logger.info("Classifying emotion and animal...")
@@ -429,15 +449,29 @@ async def process_audio(
         except Exception as e:
             logger.warning(f"YAMNet classification failed: {e}")
 
-        if classification is None:
-            classification = classifier.predict(features)
-            classification.setdefault("classifier", "legacy")
+        # Never replace unavailable/unknown YAMNet classification with a guessed
+        # animal or emotional message. This score is not a calibrated probability.
+        if (
+            not classification
+            or classification.get("classifier") != "yamnet"
+            or classification.get("animal") not in ANIMALS
+            or classification.get("emotion") not in EMOTIONS
+            or not isinstance(classification.get("confidence"), (int, float))
+            or not math.isfinite(classification["confidence"])
+            or not 0.5 <= classification["confidence"] <= 1
+        ):
+            raise HTTPException(
+                status_code=422,
+                detail="Unknown or uncertain audio event, or classifier unavailable. No translation or conversion used.",
+            )
 
         animal = classification["animal"]
         emotion = classification["emotion"]
         confidence = classification["confidence"]
 
-        logger.info(f"Classification: {animal} - {emotion} (confidence: {confidence})")
+        logger.info(
+            "Audio event candidate: %s; uncalibrated score: %s", animal, confidence
+        )
 
         # 3. Translate to Human Language
         logger.info("Generating translation...")
@@ -446,6 +480,11 @@ async def process_audio(
         translation_text = finalize_translation(
             base_translation, animal, emotion, target_language
         )
+        translation_text = (
+            "केवल उदाहरणात्मक व्याख्या, पशु की वास्तविक भावना या स्वास्थ्य का आकलन नहीं: "
+            if normalize_language(target_language).lower().startswith("hi")
+            else "Illustrative interpretation, not an assessment of the animal's actual emotion or health: "
+        ) + translation_text
 
         # Resolve the TTS voice (validated against the target language)
         resolved_voice = validate_speaker(
@@ -507,7 +546,12 @@ async def process_audio(
                     "animal": animal,
                     "emotion": emotion,
                     "confidence": confidence,
-                    "classifier": classification.get("classifier", "unknown"),
+                    "classifier": classification["classifier"],
+                    "model": classification.get("model", "yamnet-local"),
+                    "model_provenance": "configured local model; artifact identity not independently verified",
+                    "score_type": "uncalibrated_audio_event_score",
+                    "interpretation_notice": "Illustrative sound-to-text mapping, not a validated animal emotion, language or diagnosis.",
+                    "evidence": classification.get("evidence", []),
                     "translation": translation_text,
                     "audio_url": audio_url,
                     "language": target_language,
@@ -521,6 +565,8 @@ async def process_audio(
         # Release reservation on client errors (400, 403, etc.)
         if reservation_id is not None:
             release_conversion(current_user, reservation_id)
+        if file_path and os.path.exists(file_path):
+            os.remove(file_path)
         raise
     except Exception as e:
         logger.error(f"Error processing audio: {str(e)}", exc_info=True)
@@ -616,7 +662,7 @@ async def process_demo(
 
         # Generate translation
         base_translation = translator.translate(animal, emotion)
-        confidence = round(random.uniform(0.85, 0.98), 2)
+        confidence = None  # Scripted example; no model inference or measured score.
 
         # LLM multilingual translation
         target_language = language or DEFAULT_LANGUAGE
@@ -667,6 +713,10 @@ async def process_demo(
                     "audio_url": audio_url,
                     "demo_audio_url": demo_audio_url,
                     "demo_mode": True,
+                    "classifier": "scripted_demo",
+                    "model": None,
+                    "score_type": "not_measured",
+                    "interpretation_notice": "Scripted example, not an audio classification or animal emotion assessment.",
                     "language": target_language,
                     "voice": resolved_voice,
                 },
@@ -738,7 +788,9 @@ if os.path.isdir(config.DEMO_AUDIO_DIR):
 # Serve ElevenLabs pre-generated dog/cat demo sounds
 if os.path.isdir(config.ELEVENLABS_DEMO_DIR):
     app.mount(
-        "/elevenlabs", StaticFiles(directory=config.ELEVENLABS_DEMO_DIR), name="elevenlabs"
+        "/elevenlabs",
+        StaticFiles(directory=config.ELEVENLABS_DEMO_DIR),
+        name="elevenlabs",
     )
 
 if __name__ == "__main__":
