@@ -44,6 +44,7 @@ def _normalize_row(row):
         return None
     return dict(row) if hasattr(row, "items") else dict(row)
 
+
 # The shared connection is created lazily and reused for the process lifetime.
 _conn = None
 _conn_lock = threading.RLock()
@@ -587,7 +588,8 @@ def get_conn() -> sqlite3.Connection:
 
 def init_db() -> None:
     """Create tables + seed (call once at app startup).
-    Skips SQLite schema if Supabase is configured (user runs SQL manually in Supabase)."""
+    Skips SQLite schema if Supabase is configured (user runs SQL manually in Supabase).
+    """
     if _use_supabase():
         logger.info("Supabase configured — skipping SQLite schema creation")
         return
@@ -658,7 +660,8 @@ def close_db() -> None:
 def _extract_table(sql: str) -> str | None:
     """Extract table name from simple SQL (SELECT/INSERT/UPDATE/DELETE)."""
     import re
-    m = re.search(r'(?:FROM|INTO|UPDATE|INTO|DELETE FROM)\s+(\w+)', sql, re.IGNORECASE)
+
+    m = re.search(r"(?:FROM|INTO|UPDATE|INTO|DELETE FROM)\s+(\w+)", sql, re.IGNORECASE)
     return m.group(1) if m else None
 
 

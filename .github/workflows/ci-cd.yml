@@ -14,7 +14,9 @@ env:
   PYTHON_VERSIONS: "3.10,3.11,3.12"
   NODE_VERSION: "20"
   REGISTRY: ghcr.io
-  IMAGE_NAME: ${{ github.repository }}
+  # Trailing hyphen in repository slug is not a valid OCI image name.
+  # PR builds are unpushed and use a valid CI-only tag; production target is unchanged.
+  IMAGE_NAME: ${{ github.event_name == 'pull_request' && format('{0}/zoolingo-ci', github.repository_owner) || github.repository }}
 
 jobs:
   # ------------------------------------------------------------------
@@ -55,19 +57,13 @@ jobs:
         working-directory: ./backend
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements-core.txt
-
-      - name: Install optional ML dependencies (non-fatal)
-        working-directory: ./backend
-        run: |
-          pip install -r requirements-ml.txt || echo "ML deps unavailable — heuristic fallback will be used"
+          pip install --only-binary=av -r requirements-core.txt
+          pip check
 
       - name: Run tests
         working-directory: ./backend
         env:
-          MURF_API_KEY: test_key
           ENVIRONMENT: test
-          SARVAM_API_KEY: test_key
         run: |
           python --version
           pip list
@@ -169,18 +165,18 @@ jobs:
         working-directory: ./backend
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements-core.txt
+          pip install --only-binary=av -r requirements-core.txt
 
       - name: Install optional ML dependencies (non-fatal)
         working-directory: ./backend
         run: |
-          pip install -r requirements-ml.txt || echo "ML deps unavailable — heuristic fallback will be used"
+          pip install -r requirements-ml.txt || echo "::warning::Optional ML packages unavailable; model inference has not been validated"
 
       - name: Verify YAMNet class map present
         working-directory: ./backend
         run: |
           if [ ! -f models/yamnet_class_map.csv ]; then
-            echo "::warning::models/yamnet_class_map.csv missing — YAMNet will download it at first cold start"
+            echo "::warning::models/yamnet_class_map.csv missing — Runtime model assets must be provisioned explicitly"
           else
             echo "✅ YAMNet class map present"
           fi
@@ -212,6 +208,7 @@ jobs:
         uses: docker/setup-buildx-action@v3
 
       - name: Log in to GitHub Container Registry
+        if: github.event_name != 'pull_request'
         uses: docker/login-action@v3
         with:
           registry: ${{ env.REGISTRY }}

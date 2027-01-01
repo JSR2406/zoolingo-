@@ -32,7 +32,7 @@ ZooLingo is a **production-ready** voice-first AI agent that translates live ani
 - **Natural Language Translation**: Maps animal emotion to human-readable text
 - **LLM Translation**: Sarvam-105B for natural, context-aware translations
 - **Lifelike Voice Response**: SARVAM Bulbul v3 TTS (primary) with Murf fallback
-- **Confidence Gate**: Automatically abstains ("couldn't tell") below 0.6 confidence — never guesses
+- **Uncertainty Gate**: Rejects unreadable, short or quiet audio and abstains when the local model is unavailable, its event score is below 0.5, or the two top animal votes differ by less than 0.1. These are conservative prototype thresholds, not calibrated confidence.
 - **Possible Interpretations**: Up to 3 alternative emotion interpretations with probabilities
 
 ### Supported Languages
@@ -41,7 +41,7 @@ ZooLingo is a **production-ready** voice-first AI agent that translates live ani
 - 🚀 **More coming soon**: Tamil, Bengali, Marathi, Gujarati, Telugu, Kannada, Malayalam, Punjabi, Odia, Assamese, Urdu, Sanskrit
 
 ### Infrastructure
-- **Backend**: FastAPI + deterministic heuristic classifier + optional TensorFlow/ONNX + SARVAM TTS
+- **Backend**: FastAPI + locally provisioned YAMNet (optional inference runtime) + SARVAM TTS
 - **Database**: Supabase (PostgreSQL) for pet profiles, healthcare records, care schedules
 - **Deployment**: Render (backend) + Vercel (frontend)
 - **CI/CD**: GitHub Actions — tests, linting, multi-arch Docker, Vercel deploy
@@ -60,7 +60,7 @@ ZooLingo is a **production-ready** voice-first AI agent that translates live ani
 ### Backend
 - **Framework**: Python 3.11, FastAPI
 - **Audio Processing**: librosa feature extraction (195-dim feature vector)
-- **ML/AI**: Deterministic heuristic classifier + optional TensorFlow/ONNX fallback
+- **ML/AI**: Optional locally provisioned YAMNet AudioSet model; no synthetic predictions for uploaded audio
 - **TTS**: SARVAM Bulbul v3 (primary), Murf Falcon (fallback)
 - **LLM**: SARVAM Sarvam-105B (translation)
 - **ASR**: Deepgram SDK (optional)
@@ -176,3 +176,9 @@ Built with ❤️ for Techfest IIT Bombay
 Treat audio labels and generated text as experimental interpretations, not validated translations of animal language. Use consented or public test audio and evaluate classifier and fallback behavior separately.
 
 For code review, open a scoped [issue](https://github.com/JSR2406/zoolingo-/issues) or [pull request](https://github.com/JSR2406/zoolingo-/pulls) with a reproducible case and the relevant verification result.
+
+### Offline core testing and model provenance
+
+Core CI uses synthetic WAVs and injected model/TTS results only; provider calls are blocked. It does not download or evaluate model weights. For inference, a separately reviewed and licensed local YAMNet-compatible SavedModel must be provisioned explicitly with `YAMNET_MODEL_PATH` (filesystem directory) and the bundled class map. The application refuses to load a remote model URL or absent artifact. Model identity and event scores are not independently calibrated or validated. Scripted demo responses carry no confidence score; invalid/unknown audio consumes no conversion and generates no speech. The heuristic classifier source remains for development, not as a live uploaded-audio fallback.
+
+A held-out, consented and licensed audio corpus, class-wise metrics, unknown/noise testing, latency and model artifact hash/license validation remain required before production inference claims.

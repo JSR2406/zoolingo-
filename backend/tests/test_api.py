@@ -5,6 +5,10 @@ import sys
 from jose import jwt
 from datetime import datetime, timezone, timedelta
 from unittest.mock import patch
+import io
+import wave
+import math
+import struct
 
 # Add parent directory to path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -27,8 +31,40 @@ def mock_generate_tts_audio(text, speaker=None, language=None):
     return MOCK_AUDIO_BYTES
 
 
-# Apply the mock to the app module's generate_tts_audio function
-app_module.generate_tts_audio = mock_generate_tts_audio
+@pytest.fixture
+def inferred_audio(monkeypatch):
+    # Synthetic score fixture, NOT evidence of real species/emotion accuracy.
+    monkeypatch.setattr(
+        app_module.yamnet_classifier,
+        "classify",
+        lambda path: {
+            "animal": "Dog",
+            "emotion": "Curious",
+            "confidence": 0.8,
+            "classifier": "yamnet",
+            "model": "yamnet-test-fixture",
+            "evidence": [{"class": "Bark", "score": 0.8}],
+        },
+    )
+    monkeypatch.setattr(app_module, "generate_tts_audio", mock_generate_tts_audio)
+    monkeypatch.setattr(app_module.config, "MURF_API_KEY", "fixture-only")
+    return synthetic_wav()
+
+
+def synthetic_wav(silent=False):
+    """Generated 0.5-second tone or silence; no animal recordings."""
+    sr = 22050
+    samples = [
+        0 if silent else int(5000 * math.sin(2 * math.pi * 440 * i / sr))
+        for i in range(sr // 2)
+    ]
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(sr)
+        wav.writeframes(struct.pack("<" + "h" * len(samples), *samples))
+    return buffer.getvalue()
 
 
 def make_supabase_jwt(user_id: str, email: str = "test@example.com") -> str:
@@ -66,8 +102,12 @@ def test_health_check():
     response = client.get("/health")
     assert response.status_code == 200
     data = response.json()
-    assert data["status"] == "healthy"
-    assert "services" in data
+    assert (
+        data["status"] == "degraded"
+    )  # external services/model are intentionally unavailable
+    assert data["services"]["api"] == "operational"
+    assert data["services"]["database"] == "operational (sqlite)"
+    assert data["services"]["ml_model"] == "local_model_unavailable"
     assert "timestamp" in data
 
 
@@ -107,31 +147,30 @@ def test_auth_me_invalid_token():
 def test_process_audio_requires_auth():
     """Test process-audio without auth returns 401"""
     wav_header = (
-        b"RIFF" + (36).to_bytes(4, "little") + b"WAVE" + b"fmt "
-        + (16).to_bytes(4, "little") + (1).to_bytes(2, "little") + (1).to_bytes(2, "little")
-        + (22050).to_bytes(4, "little") + (44100).to_bytes(4, "little")
-        + (2).to_bytes(2, "little") + (16).to_bytes(2, "little")
-        + b"data" + (0).to_bytes(4, "little")
+        b"RIFF"
+        + (36).to_bytes(4, "little")
+        + b"WAVE"
+        + b"fmt "
+        + (16).to_bytes(4, "little")
+        + (1).to_bytes(2, "little")
+        + (1).to_bytes(2, "little")
+        + (22050).to_bytes(4, "little")
+        + (44100).to_bytes(4, "little")
+        + (2).to_bytes(2, "little")
+        + (16).to_bytes(2, "little")
+        + b"data"
+        + (0).to_bytes(4, "little")
     )
     files = {"file": ("test.wav", wav_header, "audio/wav")}
     response = client.post("/api/process-audio", files=files)
     assert response.status_code == 401
 
 
-def test_process_audio_valid_mock():
+def test_process_audio_valid_mock(inferred_audio):
     """Test process audio with valid mock audio file (authenticated)"""
     headers, _ = get_auth_headers("audio_user@example.com")
 
-    # Create a minimal WAV file header (44 bytes)
-    wav_header = (
-        b"RIFF" + (36).to_bytes(4, "little") + b"WAVE" + b"fmt "
-        + (16).to_bytes(4, "little") + (1).to_bytes(2, "little") + (1).to_bytes(2, "little")
-        + (22050).to_bytes(4, "little") + (44100).to_bytes(4, "little")
-        + (2).to_bytes(2, "little") + (16).to_bytes(2, "little")
-        + b"data" + (0).to_bytes(4, "little")
-    )
-
-    files = {"file": ("test.wav", wav_header, "audio/wav")}
+    files = {"file": ("test.wav", inferred_audio, "audio/wav")}
     response = client.post("/api/process-audio", files=files, headers=headers)
 
     # Should succeed even with mock data
@@ -145,37 +184,41 @@ def test_process_audio_valid_mock():
     assert "confidence" in data["data"]
     assert "conversions_used" in data["data"]
     assert data["data"]["conversions_used"] == 1
+    assert data["data"]["classifier"] == "yamnet"
+    assert data["data"]["score_type"] == "uncalibrated_audio_event_score"
+    assert "model_provenance" in data["data"]
+    assert "diagnosis" in data["data"]["interpretation_notice"]
 
 
-def test_process_audio_consumes_quota():
+def test_process_audio_consumes_quota(inferred_audio):
     """Test that free tier users are blocked after 2 conversions"""
     headers, _ = get_auth_headers("quota_user@example.com")
 
-    wav_header = (
-        b"RIFF" + (36).to_bytes(4, "little") + b"WAVE" + b"fmt "
-        + (16).to_bytes(4, "little") + (1).to_bytes(2, "little") + (1).to_bytes(2, "little")
-        + (22050).to_bytes(4, "little") + (44100).to_bytes(4, "little")
-        + (2).to_bytes(2, "little") + (16).to_bytes(2, "little")
-        + b"data" + (0).to_bytes(4, "little")
-    )
+    wav_header = inferred_audio
 
     # First conversion
     resp1 = client.post(
-        "/api/process-audio", files={"file": ("test.wav", wav_header, "audio/wav")}, headers=headers
+        "/api/process-audio",
+        files={"file": ("test.wav", wav_header, "audio/wav")},
+        headers=headers,
     )
     assert resp1.status_code == 200, f"First conversion failed: {resp1.text}"
     assert resp1.json()["data"]["conversions_used"] == 1
 
     # Second conversion
     resp2 = client.post(
-        "/api/process-audio", files={"file": ("test.wav", wav_header, "audio/wav")}, headers=headers
+        "/api/process-audio",
+        files={"file": ("test.wav", wav_header, "audio/wav")},
+        headers=headers,
     )
     assert resp2.status_code == 200, f"Second conversion failed: {resp2.text}"
     assert resp2.json()["data"]["conversions_used"] == 2
 
     # Third conversion should be blocked
     resp3 = client.post(
-        "/api/process-audio", files={"file": ("test.wav", wav_header, "audio/wav")}, headers=headers
+        "/api/process-audio",
+        files={"file": ("test.wav", wav_header, "audio/wav")},
+        headers=headers,
     )
     assert resp3.status_code == 403, f"Third conversion should be blocked: {resp3.text}"
     assert "exhausted" in resp3.json()["detail"].lower()
@@ -197,9 +240,77 @@ def test_process_audio_no_file():
     assert response.status_code == 422  # Unprocessable Entity
 
 
+@pytest.mark.parametrize("audio", [b"not audio", synthetic_wav(silent=True)])
+def test_invalid_or_silent_audio_abstains_without_quota_or_tts(audio, monkeypatch):
+    headers, _ = get_auth_headers("silent-" + str(len(audio)) + "@example.com")
+
+    def should_not_run(*args, **kwargs):
+        pytest.fail("Unreadable or silent audio must not reach classifier/TTS")
+
+    monkeypatch.setattr(app_module.yamnet_classifier, "classify", should_not_run)
+    monkeypatch.setattr(app_module, "generate_tts_audio", should_not_run)
+    response = client.post(
+        "/api/process-audio",
+        files={"file": ("sample.wav", audio, "audio/wav")},
+        headers=headers,
+    )
+    assert response.status_code == 400
+    assert "No translation or conversion used" in response.json()["detail"]
+    assert client.get("/billing/me", headers=headers).json()["conversions_used"] == 0
+
+
+@pytest.mark.parametrize(
+    "classification",
+    [
+        None,
+        {
+            "classifier": "yamnet",
+            "animal": "Dog",
+            "emotion": "Curious",
+            "confidence": 0.1,
+        },
+        {
+            "classifier": "heuristic",
+            "animal": "Dog",
+            "emotion": "Happy",
+            "confidence": 0.9,
+        },
+    ],
+)
+def test_unknown_weak_or_heuristic_result_abstains(classification, monkeypatch):
+    headers, _ = get_auth_headers("unknown-" + str(classification) + "@example.com")
+    monkeypatch.setattr(
+        app_module.yamnet_classifier, "classify", lambda path: classification
+    )
+
+    def should_not_run(*args, **kwargs):
+        pytest.fail("Uncertain classification must not generate speech")
+
+    monkeypatch.setattr(app_module, "generate_tts_audio", should_not_run)
+    response = client.post(
+        "/api/process-audio",
+        files={"file": ("sample.wav", synthetic_wav(), "audio/wav")},
+        headers=headers,
+    )
+    assert response.status_code == 422
+    assert "Unknown or uncertain" in response.json()["detail"]
+    assert client.get("/billing/me", headers=headers).json()["conversions_used"] == 0
+
+
+def test_scripted_demo_has_no_measured_confidence():
+    response = client.post("/api/demo/dog-happy?language=en-IN")
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert data["demo_mode"] is True
+    assert data["classifier"] == "scripted_demo"
+    assert data["confidence"] is None
+    assert data["score_type"] == "not_measured"
+
+
 # ---------------------------------------------------------------------------
 # Billing tests
 # ---------------------------------------------------------------------------
+
 
 def test_billing_plans():
     """Test listing subscription plans"""
@@ -315,4 +426,3 @@ def test_billing_cancel_no_subscription():
     headers, _ = get_auth_headers("cancel_user@example.com")
     response = client.post("/billing/cancel", headers=headers)
     assert response.status_code == 400
-

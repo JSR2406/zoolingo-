@@ -195,7 +195,9 @@ class SupabaseClient:
         if not self._client:
             return False
         try:
-            self._client.table("vaccination_records").delete().eq("id", vacc_id).execute()
+            self._client.table("vaccination_records").delete().eq(
+                "id", vacc_id
+            ).execute()
             return True
         except Exception as e:
             logger.error(f"Supabase delete_vaccination failed: {e}")
@@ -299,7 +301,9 @@ class SupabaseClient:
         if not self._client:
             return False
         try:
-            self._client.table("care_schedules").delete().eq("id", schedule_id).execute()
+            self._client.table("care_schedules").delete().eq(
+                "id", schedule_id
+            ).execute()
             return True
         except Exception as e:
             logger.error(f"Supabase delete_care_schedule failed: {e}")
@@ -385,9 +389,7 @@ class SupabaseClient:
         try:
             schedule["pet_id"] = pet_id
             result = (
-                self._client.table("medication_schedules")
-                .insert(schedule)
-                .execute()
+                self._client.table("medication_schedules").insert(schedule).execute()
             )
             return result.data[0] if result.data else None
         except Exception as e:
@@ -433,7 +435,9 @@ class SupabaseClient:
         if not self._client:
             return False
         try:
-            self._client.table("medication_schedules").delete().eq("id", schedule_id).execute()
+            self._client.table("medication_schedules").delete().eq(
+                "id", schedule_id
+            ).execute()
             return True
         except Exception as e:
             logger.error(f"Supabase delete_medication_schedule failed: {e}")
