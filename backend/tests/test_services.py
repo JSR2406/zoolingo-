@@ -45,3 +45,88 @@ def test_translator_invalid_inputs():
     result = translator.translate("InvalidAnimal", "InvalidEmotion")
     assert isinstance(result, str)
     assert len(result) > 0  # Should return default response
+
+
+@pytest.mark.parametrize(
+    ("scores", "expected"),
+    [
+        ([0.8, 0.02, 0.05], "Dog"),  # fixture AudioSet Bark event
+        ([0.2, 0.01, 0.8], None),  # weak animal vote plus non-animal noise
+        ([0.8, 0.75, 0.0], None),  # ambiguous Bark versus Meow
+        ([0.0, 0.0, 0.9], None),  # noise-only fixture
+    ],
+)
+def test_yamnet_event_decision_with_synthetic_scores(scores, expected, monkeypatch):
+    from services.yamnet_classifier import YAMNetAnimalClassifier
+
+    class ScoreTensor:
+        def numpy(self):
+            return np.array([scores], dtype=np.float32)
+
+    detector = YAMNetAnimalClassifier()
+    detector._class_names = {0: "Bark", 1: "Meow", 2: "White noise"}
+    detector._model = lambda wave: (ScoreTensor(), None, None)
+    # Use a synthetic waveform only; no real recordings or pretrained model.
+    monkeypatch.setattr(
+        detector, "_load_audio", lambda path: np.ones(1600, dtype=np.float32) * 0.02
+    )
+    result = detector.classify("synthetic.wav")
+    if expected is None:
+        assert result is None
+    else:
+        assert result["animal"] == expected
+        assert result["score_type"] == "uncalibrated_audio_event_score"
+        assert result["confidence"] == pytest.approx(0.8)
+
+
+def test_yamnet_requires_local_model(monkeypatch):
+    from services.yamnet_classifier import YAMNetAnimalClassifier
+
+    monkeypatch.delenv("YAMNET_MODEL_PATH", raising=False)
+    detector = YAMNetAnimalClassifier()
+    with pytest.raises(RuntimeError, match="Local YAMNet SavedModel not configured"):
+        detector._ensure_model()
+
+
+@pytest.mark.parametrize(
+    "scores",
+    [
+        [0.8, 0.1],
+        [],
+        [[0.8, 0.1, 0.0]],
+        [[1.2, 0.1]],
+        [[0.8, -0.2]],
+        [[0.8, float("nan")]],
+        [[0.8, 0.1], [float("inf"), 0.1]],
+    ],
+)
+def test_malformed_yamnet_output_abstains(scores, monkeypatch):
+    from services.yamnet_classifier import YAMNetAnimalClassifier
+
+    class ScoreTensor:
+        def numpy(self):
+            return np.array(scores)
+
+    detector = YAMNetAnimalClassifier()
+    detector._class_names = {0: "Bark", 1: "Meow"}
+    detector._model = lambda wave: (ScoreTensor(), None, None)
+    monkeypatch.setattr(
+        detector, "_load_audio", lambda path: np.ones(1600, dtype=np.float32) * 0.02
+    )
+    assert detector.classify("synthetic.wav") is None
+
+
+def test_yamnet_failure_abstains_without_logging_file(monkeypatch, caplog):
+    from services.yamnet_classifier import YAMNetAnimalClassifier
+
+    def unavailable(wave):
+        raise RuntimeError("private-input-name.wav")
+
+    detector = YAMNetAnimalClassifier()
+    detector._class_names = {0: "Bark"}
+    detector._model = unavailable
+    monkeypatch.setattr(
+        detector, "_load_audio", lambda path: np.ones(1600, dtype=np.float32) * 0.02
+    )
+    assert detector.classify("private-input-name.wav") is None
+    assert "private-input-name.wav" not in caplog.text

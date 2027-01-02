@@ -102,7 +102,7 @@ function AppContent() {
                 setResult(newResult);
                 setHistory(prev => [newResult, ...prev].slice(0, 20)); // Keep last 20
 
-                toast.success("Translation Complete", `Your ${data.data.animal} is feeling ${data.data.emotion.toLowerCase()}!`);
+                toast.success(data.data.demo_mode ? "Scripted demo" : "Illustrative interpretation", "Not a validated assessment of animal emotion or health.");
 
                 if (data.data.audio_url) {
                     const audio = new Audio(`${API_BASE}${data.data.audio_url}`);
@@ -110,7 +110,7 @@ function AppContent() {
                     audio.play().catch(e => console.log("Auto-play prevented:", e));
                 }
             } else {
-                toast.error("Processing Failed", data.message || "Could not process the audio");
+                toast.error(response.status === 422 ? "Unknown / uncertain audio" : "Processing failed", data.detail || data.message || "Could not process the audio");
             }
         } catch (error) {
             console.error("API Error:", error);
@@ -158,7 +158,7 @@ function AppContent() {
                 };
                 setResult(newResult);
                 setHistory(prev => [newResult, ...prev].slice(0, 20));
-                toast.success("Translation Complete", `Your ${data.data.animal} is feeling ${data.data.emotion.toLowerCase()}!`);
+                toast.success(data.data.demo_mode ? "Scripted demo" : "Illustrative interpretation", "Not a validated assessment of animal emotion or health.");
 
                 // Auto-play the translated voice (fixes silent demo audio)
                 if (data.data.audio_url) {
@@ -212,7 +212,7 @@ function AppContent() {
                 };
                 setResult(newResult);
                 setHistory(prev => [newResult, ...prev].slice(0, 20));
-                toast.success("Translation Complete", `Your ${data.data.animal} is feeling ${data.data.emotion.toLowerCase()}!`);
+                toast.success(data.data.demo_mode ? "Scripted demo" : "Illustrative interpretation", "Not a validated assessment of animal emotion or health.");
 
                 if (data.data.audio_url) {
                     const audio = new Audio(`${API_BASE}${data.data.audio_url}`);
@@ -220,7 +220,7 @@ function AppContent() {
                     audio.play().catch(e => console.log("Auto-play prevented:", e));
                 }
             } else {
-                toast.error("Processing Failed", data.message || "Could not process the demo sound");
+                toast.error("Processing Failed", data.detail || data.message || "Could not process the demo sound");
             }
         } catch (error) {
             console.error("ElevenLabs Demo Error:", error);
@@ -383,10 +383,18 @@ function AppContent() {
                                     <h2 className="text-2xl md:text-3xl font-bold text-text-primary leading-tight mb-4">
                                         "{result.translation}"
                                     </h2>
-                                    <div className="flex items-center justify-center gap-4 text-sm">
+                                    <p className="text-xs text-text-secondary mb-3">
+                                        {result.interpretation_notice || "Illustrative example, not a validated assessment of emotion or health."}
+                                        {result.model && ` Source: ${result.model}. ${result.model_provenance || ""}`}
+                                    </p>
+                                    <div className="flex items-center justify-center gap-4 text-sm flex-wrap">
                                         <span className="flex items-center gap-1 text-primary">
                                             <Zap className="w-4 h-4" />
-                                            {Math.round(result.confidence * 100)}% confidence
+                                            {result.demo_mode
+                                                ? "Scripted example · score not measured"
+                                                : Number.isFinite(result.confidence)
+                                                    ? `Audio-event score: ${Math.round(result.confidence * 100)} / 100 (uncalibrated)`
+                                                    : "No measured score"}
                                         </span>
                                         {result.language && (
                                             <span className="text-xs text-text-muted uppercase tracking-wide">
@@ -473,7 +481,7 @@ function AppContent() {
                                         </span>
                                         <span className="text-text-muted">→</span>
                                         <span className="px-2.5 py-1 rounded-full bg-white/5 border border-glass-border text-text-secondary">
-                                            Predicted: <b className="text-text-primary">{result.emotion}</b>
+                                            Illustrative label: <b className="text-text-primary">{result.emotion}</b>
                                         </span>
                                     </motion.div>
                                 )}

@@ -1,93 +1,80 @@
-"""Pytest configuration for ZooLingo backend tests.
+"""Offline test isolation: exercise real auth/router contracts with synthetic inputs."""
 
-Provides fixtures and dependency overrides for testing the FastAPI app
-without requiring actual authentication or external API keys.
-All external modules are mocked BEFORE importing app to prevent import errors.
-"""
-
-import sys
-from unittest.mock import MagicMock
-
-# Add parent directory to path so 'app' can be imported
 import os
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import sys
+import tempfile
+from pathlib import Path
 
-# --- Mock ONLY modules that import external SDKs not in requirements-core.txt ---
-# Modules that can import normally (stdlib or installed deps) are NOT mocked:
-#   - services.audio_processor: imports librosa (in requirements-core.txt)
-#   - services.ai_classifier: imports tensorflow inside try/except (safe)
-#   - services.yamnet_classifier: imports tensorflow inside try/except (safe)
-#   - services.nlp_translator: imports stdlib only
-#   - petcare.database: imports stdlib only
-#   - petcare.router: imports from petcare.database (now works)
-# Modules that ARE mocked: import external SDKs not in requirements-core.txt
-MOCK_MODULES = [
-    "services.murf_integration",
-    "services.sarvam_integration",
-    "services.sarvam_llm",
-    "services.elevenlabs_demo",
-    "services.elevenlabs_sfx",
-    "auth",
-]
+import pytest
 
-def _mock_module(name: str) -> MagicMock:
-    """Create a MagicMock module."""
-    mod = MagicMock()
-    mod.__name__ = name
-    return mod
+_BACKEND = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(_BACKEND))
 
-# Register all mock modules BEFORE importing app
-for _mod_name in MOCK_MODULES:
-    sys.modules[_mod_name] = _mock_module(_mod_name)
+# Config/auth read these at import time. Never import with real provider keys.
+os.environ.update(
+    {
+        "ENVIRONMENT": "test",
+        "SUPABASE_JWT_SECRET": "test_supabase_jwt_secret_for_development",
+        "SUPABASE_URL": "",
+        "SUPABASE_SERVICE_ROLE_KEY": "",
+        "SUPABASE_ANON_KEY": "",
+        "PETCARE_DATABASE_URL": ":memory:",
+        "MURF_API_KEY": "",
+        "SARVAM_API_KEY": "",
+        "ELEVENLABS_API_KEY": "",
+        "DEEPGRAM_API_KEY": "",
+        "STRIPE_SECRET_KEY": "",
+        "RAZORPAY_KEY_ID": "",
+        "RAZORPAY_KEY_SECRET": "",
+        "USE_SARVAM_LLM": "false",
+        "MODEL_PATH": str(_BACKEND / "models" / "unavailable-test-model.h5"),
+        "YAMNET_MODEL_PATH": "",
+    }
+)
 
-# Special handling: petcare.router.petcare_router must be a real FastAPI Router
-from fastapi import APIRouter
-import petcare.router as _petcare_router_mod
-_petcare_router_mod.petcare_router = APIRouter()
+_tmp = tempfile.TemporaryDirectory(prefix="zoolingo-tests-")
+os.environ["UPLOAD_DIR"] = _tmp.name + "/uploads"
 
-# Set _get_pet_or_404 to return a proper pet dict
-_petcare_router_mod._get_pet_or_404.return_value = {
-    "id": 1,
-    "name": "Test Pet",
-    "species": "dog",
-    "breed": "Golden Retriever",
-    "gender": "male",
-    "weight_kg": 27.5,
-    "avatar_emoji": "🐶",
-    "notes": "",
-    "microchip_id": "",
-    "date_of_birth": "2021-06-14",
-    "created_at": "2021-06-14",
-    "updated_at": "2021-06-14",
-}
 
-# Now import app - service modules import normally, only optional deps are mocked
-from app import app as fastapi_app  # noqa: E402
+@pytest.fixture(autouse=True)
+def block_network_and_model_loading(monkeypatch):
+    """No real model loading, provider HTTP or hosted database in CI tests."""
+    import requests
+    import urllib.request
+    from services.yamnet_classifier import yamnet_classifier
 
-# Set proper return values for mocked SARVAM TTS client
-import services.sarvam_integration as _sarvam_mod
-_sarvam_mod.SarvamTTSClient.return_value.generate_speech.return_value = {"success": True, "audio_data": b"fake_audio_bytes"}
-_sarvam_mod.verify_speaker.return_value = "en-IN_default_voice"
+    def no_network(*args, **kwargs):
+        raise AssertionError("External network is disabled in unit/API tests")
 
-# Also set auth.get_current_user return value
-import auth as _auth_mod
-_auth_mod.get_current_user.return_value = {
-    "id": "demo_user",
-    "user_id": "demo_user",
-    "email": "test@example.com",
-    "is_active": True,
-}
+    def model_unavailable(*args, **kwargs):
+        raise RuntimeError("Pretrained model loading disabled in tests")
+
+    monkeypatch.setattr(requests.sessions.Session, "request", no_network)
+    monkeypatch.setattr(urllib.request, "urlopen", no_network)
+    monkeypatch.setattr(urllib.request, "urlretrieve", no_network)
+    monkeypatch.setattr(yamnet_classifier, "_ensure_model", model_unavailable)
 
 
 @pytest.fixture(scope="session")
 def client():
-    """Create a test client for the FastAPI app with only optional deps mocked."""
     from fastapi.testclient import TestClient
-    with TestClient(fastapi_app) as test_client:
+    from app import app
+
+    with TestClient(app) as test_client:
         yield test_client
 
 
 @pytest.fixture
 def auth_headers():
-    """Return mock auth headers (for endpoints that require auth)."""
-    return {"Authorization": "Bearer test_token"}
+    from jose import jwt
+
+    token = jwt.encode(
+        {
+            "sub": "fixture-user",
+            "email": "fixture@example.com",
+            "role": "authenticated",
+        },
+        os.environ["SUPABASE_JWT_SECRET"],
+        algorithm="HS256",
+    )
+    return {"Authorization": f"Bearer {token}"}
