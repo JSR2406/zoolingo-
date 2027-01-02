@@ -171,7 +171,7 @@ def test_process_audio_valid_mock(inferred_audio):
     headers, _ = get_auth_headers("audio_user@example.com")
 
     files = {"file": ("test.wav", inferred_audio, "audio/wav")}
-    response = client.post("/api/process-audio", files=files, headers=headers)
+    response = client.post("/api/process-audio", files=files, data={"rights_confirmed": "true"}, headers=headers)
 
     # Should succeed even with mock data
     assert response.status_code == 200, f"Process failed: {response.text}"
@@ -188,6 +188,10 @@ def test_process_audio_valid_mock(inferred_audio):
     assert data["data"]["score_type"] == "uncalibrated_audio_event_score"
     assert "model_provenance" in data["data"]
     assert "diagnosis" in data["data"]["interpretation_notice"]
+    assert data["data"]["emotion"] == "Not assessed"
+    assert data["data"]["audio_event"] == "Bark"
+    assert data["data"]["audio_url"].startswith("data:audio/mpeg;base64,")
+    assert response.headers["cache-control"] == "no-store"
 
 
 def test_process_audio_consumes_quota(inferred_audio):
@@ -200,6 +204,7 @@ def test_process_audio_consumes_quota(inferred_audio):
     resp1 = client.post(
         "/api/process-audio",
         files={"file": ("test.wav", wav_header, "audio/wav")},
+        data={"rights_confirmed": "true"},
         headers=headers,
     )
     assert resp1.status_code == 200, f"First conversion failed: {resp1.text}"
@@ -209,6 +214,7 @@ def test_process_audio_consumes_quota(inferred_audio):
     resp2 = client.post(
         "/api/process-audio",
         files={"file": ("test.wav", wav_header, "audio/wav")},
+        data={"rights_confirmed": "true"},
         headers=headers,
     )
     assert resp2.status_code == 200, f"Second conversion failed: {resp2.text}"
@@ -218,6 +224,7 @@ def test_process_audio_consumes_quota(inferred_audio):
     resp3 = client.post(
         "/api/process-audio",
         files={"file": ("test.wav", wav_header, "audio/wav")},
+        data={"rights_confirmed": "true"},
         headers=headers,
     )
     assert resp3.status_code == 403, f"Third conversion should be blocked: {resp3.text}"
@@ -228,7 +235,7 @@ def test_process_audio_invalid_extension():
     """Test process audio with invalid file extension (authenticated)"""
     headers, _ = get_auth_headers("ext_user@example.com")
     files = {"file": ("test.txt", b"fake content", "text/plain")}
-    response = client.post("/api/process-audio", files=files, headers=headers)
+    response = client.post("/api/process-audio", files=files, data={"rights_confirmed": "true"}, headers=headers)
     assert response.status_code == 400
     assert "Invalid file type" in response.json()["detail"]
 
@@ -252,6 +259,7 @@ def test_invalid_or_silent_audio_abstains_without_quota_or_tts(audio, monkeypatc
     response = client.post(
         "/api/process-audio",
         files={"file": ("sample.wav", audio, "audio/wav")},
+        data={"rights_confirmed": "true"},
         headers=headers,
     )
     assert response.status_code == 400
@@ -290,6 +298,7 @@ def test_unknown_weak_or_heuristic_result_abstains(classification, monkeypatch):
     response = client.post(
         "/api/process-audio",
         files={"file": ("sample.wav", synthetic_wav(), "audio/wav")},
+        data={"rights_confirmed": "true"},
         headers=headers,
     )
     assert response.status_code == 422

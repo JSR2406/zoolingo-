@@ -1,109 +1,103 @@
+"""Allowlisted, provenance-labelled synthetic dog/cat sound-effect examples.
+
+The prompt labels are audible event descriptions, not animal emotions
+or ground-truth labels. Never train on or imply independently validated
+animal behavior from these generated samples.
 """
-ElevenLabs dog/cat demo sounds metadata.
+import hashlib
+import json
+from pathlib import Path
 
-Focused on dogs and cats only (MVP): 6 emotions x 2 species = 12 sounds.
-These are pre-generated into config.ELEVENLABS_DEMO_DIR by
-`backend/generate_elevenlabs_sounds.py` and exposed via
-`GET /api/demo/sounds` for the demo selector + training augmentation.
-"""
+from services.elevenlabs_sfx import (
+    DEFAULT_MODEL,
+    MAX_RESPONSE_BYTES,
+    OUTPUT_FORMAT,
+    valid_mp3_header,
+)
 
-# The 6 emotions (plan keys) mapped to the runtime classifier's labels
-EMOTION_KEYS = ["hunger", "pain", "fear", "playfulness", "attention", "aggression"]
-
-CLASSIFIER_LABEL = {
-    "hunger": "Hungry",
-    "pain": "Pain",
-    "fear": "Scared",
-    "playfulness": "Playful",
-    "attention": "Demanding",
-    "aggression": "Aggressive",
-}
-
-EMOTION_DISPLAY = {
-    "hunger": "Hungry",
-    "pain": "Pain",
-    "fear": "Scared",
-    "playfulness": "Playful",
-    "attention": "Attention",
-    "aggression": "Aggressive",
-}
-
-SPECIES = ["dog", "cat"]
-
-SPECIES_DISPLAY = {"dog": "Dog", "cat": "Cat"}
-
-HINDI_ANIMAL = {"dog": "कुत्ता", "cat": "बिल्ली"}
-
-# Sound-effect prompts tuned for realistic single-animal vocalizations
+DEMO_DURATION = 2.5
+SYNTHETIC_NOTICE = (
+    "AI-generated sound effect, not a real animal recording or evidence "
+    "of animal emotion, intent, language or health."
+)
 SOUND_PROMPTS = {
     "dog": {
-        "hunger": "A hungry dog whining and softly barking, pleading for food, realistic single dog",
-        "pain": "A dog whimpering in pain with distressed yelps and whines",
-        "fear": "A scared dog whining and yelping anxiously, high pitched fearful barking",
-        "playfulness": "A happy playful dog barking excitedly with joyful yips and short barks",
-        "attention": "A dog barking insistently with short sharp barks, wanting attention",
-        "aggression": "An aggressive dog growling and barking fiercely, threatening and menacing",
+        "short-barks": "Two short isolated dog barks, quiet room, no human speech",
+        "whimpers": "Soft high pitched dog whimpers, no human speech",
+        "yelps": "Brief dog yelping sounds, isolated, no human speech",
+        "rapid-barks": "Rapid series of short dog barks, no human speech",
+        "repeated-barks": "Repeated separated dog barks, no human speech",
+        "growls": "Low dog growling sounds, isolated, no human speech",
     },
     "cat": {
-        "hunger": "A hungry cat meowing loudly and persistently, seeking food",
-        "pain": "A cat crying in pain, distressed meowing and yowling",
-        "fear": "A scared cat hissing and yowling in fear, defensive",
-        "playfulness": "A playful cat chirping and meowing happily, excited",
-        "attention": "A cat meowing insistently and repeatedly, demanding attention",
-        "aggression": "An aggressive cat hissing and growling fiercely, territorial",
-    },
-}
-
-# Expected translations (reference for the demo; runtime translations come from
-# ZooLingo's SARVAM LLM + TTS pipeline)
-EXPECTED_TRANSLATIONS = {
-    "hunger": {
-        "en": "Your {animal} is hungry and looking for food!",
-        "hi": "आपका {animal} भूखा है और खाना ढूंढ रहा है!",
-    },
-    "pain": {
-        "en": "Your {animal} seems to be in pain or discomfort.",
-        "hi": "आपका {animal} दर्द या बेचैनी में लग रहा है।",
-    },
-    "fear": {
-        "en": "Your {animal} is feeling scared or anxious.",
-        "hi": "आपका {animal} डरा हुआ या चिंतित महसूस कर रहा है।",
-    },
-    "playfulness": {
-        "en": "Your {animal} is excited and wants to play!",
-        "hi": "आपका {animal} उत्साहित है और खेलना चाहता है!",
-    },
-    "attention": {
-        "en": "Your {animal} wants your attention.",
-        "hi": "आपका {animal} आपका ध्यान चाहता है।",
-    },
-    "aggression": {
-        "en": "Warning: Your {animal} is feeling defensive.",
-        "hi": "चेतावनी: आपका {animal} रक्षात्मक महसूस कर रहा है।",
+        "meows": "Several isolated cat meows, no human speech",
+        "yowls": "A drawn-out cat yowling sound, no human speech",
+        "hisses": "Short cat hissing sound, no human speech",
+        "chirps": "Brief cat chirping and trilling sounds, no human speech",
+        "repeated-meows": "Repeated short cat meows, no human speech",
+        "growls": "Low cat growling sound, no human speech",
     },
 }
 
 
 def all_sounds():
-    """Build the 12-sound metadata list (dog + cat x 6 emotions)."""
-    sounds = []
-    for species in SPECIES:
-        for emotion in EMOTION_KEYS:
-            sounds.append(
-                {
-                    "species": species,
-                    "animal": SPECIES_DISPLAY[species],
-                    "emotion": emotion,
-                    "label": EMOTION_DISPLAY[emotion],
-                    "classifier_label": CLASSIFIER_LABEL[emotion],
-                    "filename": f"{species}_{emotion}.wav",
-                    "prompt": SOUND_PROMPTS[species][emotion],
-                    "expected_en": EXPECTED_TRANSLATIONS[emotion]["en"].format(
-                        animal=SPECIES_DISPLAY[species]
-                    ),
-                    "expected_hi": EXPECTED_TRANSLATIONS[emotion]["hi"].format(
-                        animal=HINDI_ANIMAL[species]
-                    ),
-                }
-            )
-    return sounds
+    return [
+        {
+            "species": species,
+            "animal": species.capitalize(),
+            "event": event,
+            "label": event.replace("-", " ").capitalize(),
+            "filename": f"{species}_{event}.mp3",
+            "prompt": prompt,
+        }
+        for species, events in SOUND_PROMPTS.items()
+        for event, prompt in events.items()
+    ]
+
+
+def synthetic_manifest(content: bytes) -> dict:
+    """Operator-generated metadata; not proof of provider or biometric origin."""
+    return {
+        "synthetic": True,
+        "provider": "ElevenLabs",
+        "model_id": DEFAULT_MODEL,
+        "output_format": OUTPUT_FORMAT,
+        "requested_duration_seconds": DEMO_DURATION,
+        "sha256": hashlib.sha256(content).hexdigest(),
+        "use": "demo_only",
+    }
+
+
+def checked_demo_asset(directory, filename):
+    """Return a safe pair of bytes and metadata, or None.
+
+    Never follow symlinks or expose arbitrary files. Legacy/unproven assets
+    remain unavailable; generated output is not used as model ground truth.
+    """
+    if filename not in {s["filename"] for s in all_sounds()}:
+        return None
+    path = Path(directory) / filename
+    manifest_path = path.with_suffix(".json")
+    try:
+        if path.is_symlink() or manifest_path.is_symlink():
+            return None
+        if (
+            not path.is_file()
+            or not manifest_path.is_file()
+            or not 0 < path.stat().st_size <= MAX_RESPONSE_BYTES
+            or not 0 < manifest_path.stat().st_size <= 2048
+        ):
+            return None
+        with path.open("rb") as stream:
+            content = stream.read(MAX_RESPONSE_BYTES + 1)
+        with manifest_path.open("rb") as stream:
+            manifest = json.loads(stream.read(2049))
+        if (
+            len(content) > MAX_RESPONSE_BYTES
+            or not valid_mp3_header(content)
+            or manifest != synthetic_manifest(content)
+        ):
+            return None
+        return content, manifest
+    except (OSError, ValueError, TypeError):
+        return None

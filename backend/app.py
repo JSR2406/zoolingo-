@@ -2,6 +2,8 @@ import os
 import logging
 import math
 import base64
+import threading
+import time
 from fastapi import (
     FastAPI,
     UploadFile,
@@ -14,7 +16,7 @@ from fastapi import (
     status,
 )
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 import shutil
 import uuid
@@ -23,8 +25,8 @@ from typing import Optional
 
 from config import config, SERVERLESS
 from services.audio_processor import load_and_preprocess_audio
-from services.ai_classifier import classifier, ANIMALS, EMOTIONS
-from services.yamnet_classifier import yamnet_classifier
+from services.ai_classifier import ANIMALS
+from services.yamnet_classifier import ANIMAL_CLASS_MAP, yamnet_classifier
 from services.nlp_translator import translator
 from services.murf_integration import murf_client
 from services.sarvam_integration import (
@@ -34,8 +36,7 @@ from services.sarvam_integration import (
     validate_speaker,
 )
 from services.sarvam_llm import llm_translator
-from services.elevenlabs_demo import all_sounds
-from services.elevenlabs_sfx import sfx_client
+from services.elevenlabs_demo import SYNTHETIC_NOTICE, all_sounds, checked_demo_asset
 from petcare.database import init_db, _use_supabase, _supabase, get_conn
 from petcare.router import petcare_router
 from auth_router import router as auth_router
@@ -128,12 +129,13 @@ def generate_tts_audio(
             text=text,
             language_code=lang,
             speaker=resolved_speaker,
-            save_path=os.path.join(config.UPLOAD_DIR, "temp_sarvam.mp3"),
+            save_path=None,
         )
         if result["success"] and result.get("audio_data"):
             return result["audio_data"]
         else:
-            logger.warning(f"SARVAM TTS failed: {result.get('error')}")
+            logger.warning("SARVAM TTS failed; no automatic provider fallback")
+            return None
 
     # Fallback to Murf
     if config.MURF_API_KEY:
@@ -177,7 +179,7 @@ if config.ENVIRONMENT == "production":
 # Initialize FastAPI app
 app = FastAPI(
     title="ZooLingo API",
-    description="Production-ready backend for ZooLingo Voice Agent - Translates animal sounds to human language",
+    description="Experimental animal audio-event review API; not a translation or diagnosis system",
     version="1.0.0",
     docs_url="/docs" if config.ENVIRONMENT != "production" else None,
     redoc_url="/redoc" if config.ENVIRONMENT != "production" else None,
@@ -218,7 +220,7 @@ app.include_router(billing_router)
 @app.middleware("http")
 async def log_requests(request: Request, call_next):
     start_time = datetime.now()
-    logger.info(f"Request: {request.method} {request.url.path}")
+    logger.info("Request received: %s", request.method)
 
     response = await call_next(request)
 
@@ -226,7 +228,8 @@ async def log_requests(request: Request, call_next):
     logger.info(f"Response: {response.status_code} - Duration: {duration:.2f}s")
 
     # Metrics counter
-    path = request.url.path
+    route = request.scope.get("route")
+    path = getattr(route, "path", "unmatched")
     METHOD_COUNT[path] = METHOD_COUNT.get(path, 0) + 1
     STATUS_COUNT[response.status_code] = STATUS_COUNT.get(response.status_code, 0) + 1
 
@@ -282,9 +285,7 @@ async def health_check():
             if (config.SARVAM_API_KEY and config.USE_SARVAM_LLM)
             else "degraded",
             "murf_integration": "operational" if config.MURF_API_KEY else "degraded",
-            "elevenlabs_sfx": "operational"
-            if config.ELEVENLABS_API_KEY
-            else "degraded",
+            "elevenlabs_sfx": "prerecorded_review_only",
             "classifier": "degraded",
         },
     }
@@ -332,7 +333,9 @@ async def get_config():
         "sarvam_language": config.SARVAM_LANGUAGE,
         "sarvam_llm_translation": bool(config.USE_SARVAM_LLM),
         "murf_configured": bool(config.MURF_API_KEY),
-        "elevenlabs_configured": bool(config.ELEVENLABS_API_KEY),
+        "elevenlabs_configured": False,
+        "elevenlabs_mode": "offline_review_only",
+        "max_clip_seconds": 5,
         "voices": VOICES_BY_LANGUAGE,
         "default_voice": config.SARVAM_VOICE_ID,
         "supported_animals": translator.get_supported_animals(),
@@ -370,11 +373,80 @@ def validate_file_extension(filename: str) -> bool:
     return ext in config.ALLOWED_EXTENSIONS
 
 
+# Local single-worker admission control only. Distributed limits require a
+# shared atomic quota/rate store before public production deployment.
+_audio_admission_lock = threading.Lock()
+_audio_inflight = set()
+_audio_last = {}
+MAX_AUDIO_INFLIGHT = 2
+MAX_AUDIO_REQUESTS_PER_MINUTE = 6
+MAX_AUDIO_ACTORS = 1024
+MAX_TTS_BYTES = 256 * 1024
+
+
+def admit_audio(user_id):
+    now = time.monotonic()
+    with _audio_admission_lock:
+        for actor in list(_audio_last):
+            if now - _audio_last[actor][0] >= 60 and actor not in _audio_inflight:
+                del _audio_last[actor]
+        if user_id in _audio_inflight or len(_audio_inflight) >= MAX_AUDIO_INFLIGHT:
+            return False
+        if user_id not in _audio_last and len(_audio_last) >= MAX_AUDIO_ACTORS:
+            return False
+        window, count = _audio_last.get(user_id, (now, 0))
+        if now - window >= 60:
+            window, count = now, 0
+        if count >= MAX_AUDIO_REQUESTS_PER_MINUTE:
+            return False
+        _audio_last[user_id] = (window, count + 1)
+        _audio_inflight.add(user_id)
+        return True
+
+
+def release_audio(user_id):
+    with _audio_admission_lock:
+        _audio_inflight.discard(user_id)
+
+
+def observed_event(classification):
+    """Use only finite, known, animal-associated AudioSet events, never emotions."""
+    animal = classification.get("animal")
+    allowed = ANIMAL_CLASS_MAP.get(animal, {})
+    evidence = classification.get("evidence")
+    if not isinstance(evidence, list):
+        return None
+    valid = [
+        item
+        for item in evidence[:20]
+        if isinstance(item, dict)
+        and isinstance(item.get("class"), str)
+        and item["class"] in allowed
+        and type(item.get("score")) in (int, float)
+        and math.isfinite(item["score"])
+        and 0.5 <= item["score"] <= 1
+    ]
+    return max(valid, key=lambda item: item["score"]) if valid else None
+
+
+def observation_text(animal, event, language):
+    if normalize_language(language).lower().startswith("hi"):
+        return (
+            f"ऑडियो में {animal} से जुड़ी ध्वनि ({event}) का संभावित संकेत है। "
+            "इससे पशु की भावना, इरादे या स्वास्थ्य का पता नहीं चलता।"
+        )
+    return (
+        f"Possible {animal.lower()}-associated audio event: {event}. "
+        "This does not determine an animal's emotion, intent or health."
+    )
+
+
 @app.post("/api/process-audio")
-async def process_audio(
+def process_audio(
     file: UploadFile = File(...),
     language: Optional[str] = Form(None),
     voice: Optional[str] = Form(None),
+    rights_confirmed: bool = Form(False),
     current_user: dict = Depends(get_current_user),
 ):
     """
@@ -382,12 +454,15 @@ async def process_audio(
     Requires authentication. Consumes one conversion from the user's quota.
     """
     user_id = str(current_user["id"])
+    if not rights_confirmed:
+        raise HTTPException(status_code=403, detail="Recording rights confirmation required")
+    if not admit_audio(user_id):
+        raise HTTPException(status_code=429, detail="Audio worker busy or local rate limit reached")
     file_path: Optional[str] = None
-    output_audio_path: Optional[str] = None
     reservation_id: Optional[str] = None
 
     try:
-        logger.info(f"Processing audio file: {file.filename} for user {user_id}")
+        logger.info("Processing ephemeral audio")
 
         # Check and reserve a conversion from the user's quota
         allowed, reason = check_conversion_allowed(current_user)
@@ -399,8 +474,7 @@ async def process_audio(
         reservation_id = reserve_conversion(current_user)
 
         # Validate file extension
-        if not validate_file_extension(file.filename):
-            release_conversion(current_user, reservation_id)
+        if not file.filename or not validate_file_extension(file.filename):
             raise HTTPException(
                 status_code=400,
                 detail=f"Invalid file type. Allowed: {', '.join(config.ALLOWED_EXTENSIONS)}",
@@ -425,7 +499,7 @@ async def process_audio(
         with open(file_path, "wb") as buffer:
             shutil.copyfileobj(file.file, buffer)
 
-        logger.info(f"File saved: {file_path}")
+        logger.info("Ephemeral audio staged")
 
         # 1. Process Audio
         logger.info("Extracting audio features...")
@@ -446,8 +520,8 @@ async def process_audio(
                 logger.info(
                     f"YAMNet detected [{', '.join(e['class'] for e in yamnet_result.get('evidence', [])[:3])}]"
                 )
-        except Exception as e:
-            logger.warning(f"YAMNet classification failed: {e}")
+        except Exception:
+            logger.warning("YAMNet classification failed")
 
         # Never replace unavailable/unknown YAMNet classification with a guessed
         # animal or emotional message. This score is not a calibrated probability.
@@ -455,7 +529,6 @@ async def process_audio(
             not classification
             or classification.get("classifier") != "yamnet"
             or classification.get("animal") not in ANIMALS
-            or classification.get("emotion") not in EMOTIONS
             or not isinstance(classification.get("confidence"), (int, float))
             or not math.isfinite(classification["confidence"])
             or not 0.5 <= classification["confidence"] <= 1
@@ -466,77 +539,42 @@ async def process_audio(
             )
 
         animal = classification["animal"]
-        emotion = classification["emotion"]
-        confidence = classification["confidence"]
+        event = observed_event(classification)
+        if event is None:
+            raise HTTPException(status_code=422, detail="Unknown or uncertain audio event. No translation or conversion used.")
+        confidence = event["score"]
 
         logger.info(
             "Audio event candidate: %s; uncalibrated score: %s", animal, confidence
         )
 
-        # 3. Translate to Human Language
-        logger.info("Generating translation...")
-        base_translation = translator.translate(animal, emotion)
-        target_language = language or DEFAULT_LANGUAGE
-        translation_text = finalize_translation(
-            base_translation, animal, emotion, target_language
-        )
-        translation_text = (
-            "केवल उदाहरणात्मक व्याख्या, पशु की वास्तविक भावना या स्वास्थ्य का आकलन नहीं: "
-            if normalize_language(target_language).lower().startswith("hi")
-            else "Illustrative interpretation, not an assessment of the animal's actual emotion or health: "
-        ) + translation_text
+        # Deterministic bilingual event descriptions. No LLM can infer intent.
+        target_language = normalize_language(language or DEFAULT_LANGUAGE)
+        if target_language not in config.SUPPORTED_LANGUAGES:
+            raise HTTPException(status_code=400, detail="Unsupported language")
+        translation_text = observation_text(animal, event["class"], target_language)
 
         # Resolve the TTS voice (validated against the target language)
         resolved_voice = validate_speaker(
             voice or config.SARVAM_VOICE_ID, target_language
         )
 
-        # 4. Generate Speech (SARVAM primary, Murf fallback)
-        audio_url = None
-        tts_success = False
+        # Speech output is optional only in the public canned demo. Here retain
+        # conversion success semantics but never save or expose input/output via
+        # a public static directory. Keep response size bounded.
+        audio_content = None
         if sarvam_client.api_key or config.MURF_API_KEY:
-            logger.info("Generating TTS audio...")
             audio_content = generate_tts_audio(
                 translation_text, speaker=resolved_voice, language=target_language
             )
-
-            if audio_content:
-                if SERVERLESS:
-                    # Read-only filesystem: hand the MP3 back as a data URI instead of a static file
-                    audio_url = "data:audio/mpeg;base64," + base64.b64encode(
-                        audio_content
-                    ).decode("ascii")
-                else:
-                    output_audio_filename = f"response_{filename}.mp3"
-                    output_audio_path = os.path.join(
-                        config.UPLOAD_DIR, output_audio_filename
-                    )
-
-                    with open(output_audio_path, "wb") as f:
-                        f.write(audio_content)
-                    audio_url = f"/static/{output_audio_filename}"
-                logger.info(f"TTS audio generated: {audio_url}")
-                tts_success = True
-            else:
-                logger.warning("TTS generation failed")
-        else:
-            logger.info("No TTS API key configured, skipping TTS")
-
-        # Cleanup input file
-        if file_path and os.path.exists(file_path):
-            os.remove(file_path)
-
-        # Consume a conversion only after a usable interpretation AND playable
-        # speech output are successfully produced.
-        if tts_success and audio_url:
-            confirm_conversion(current_user, reservation_id)
-        else:
-            # Release reservation on TTS failure - user shouldn't lose allowance
-            release_conversion(current_user, reservation_id)
+        if not isinstance(audio_content, bytes) or not 0 < len(audio_content) <= MAX_TTS_BYTES:
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
-                detail="Speech generation failed. Please try again.",
+                detail="Speech generation unavailable. No conversion used.",
             )
+        audio_url = "data:audio/mpeg;base64," + base64.b64encode(audio_content).decode("ascii")
+        confirm_conversion(current_user, reservation_id)
+        reservation_id = None
 
         return JSONResponse(
             content={
@@ -544,47 +582,43 @@ async def process_audio(
                 "message": "Processed successfully",
                 "data": {
                     "animal": animal,
-                    "emotion": emotion,
+                    "emotion": "Not assessed",
+                    "audio_event": event["class"],
                     "confidence": confidence,
                     "classifier": classification["classifier"],
                     "model": classification.get("model", "yamnet-local"),
                     "model_provenance": "configured local model; artifact identity not independently verified",
                     "score_type": "uncalibrated_audio_event_score",
                     "interpretation_notice": "Illustrative sound-to-text mapping, not a validated animal emotion, language or diagnosis.",
-                    "evidence": classification.get("evidence", []),
+                    "evidence": [event],
                     "translation": translation_text,
                     "audio_url": audio_url,
                     "language": target_language,
                     "voice": resolved_voice,
                     "conversions_used": get_user_conversions_used(current_user),
                 },
-            }
+            },
+            headers={"Cache-Control": "no-store"},
         )
 
     except HTTPException:
-        # Release reservation on client errors (400, 403, etc.)
         if reservation_id is not None:
             release_conversion(current_user, reservation_id)
-        if file_path and os.path.exists(file_path):
-            os.remove(file_path)
         raise
-    except Exception as e:
-        logger.error(f"Error processing audio: {str(e)}", exc_info=True)
-
-        # Release reservation on server error
+    except Exception:
+        logger.error("Audio processing failed")
         if reservation_id is not None:
             release_conversion(current_user, reservation_id)
-
-        # Cleanup on error
-        if file_path and os.path.exists(file_path):
-            os.remove(file_path)
-        if output_audio_path and os.path.exists(output_audio_path):
-            os.remove(output_audio_path)
-
         return JSONResponse(
             content={"status": "error", "message": "Internal server error"},
             status_code=500,
         )
+    finally:
+        try:
+            if file_path and os.path.exists(file_path):
+                os.remove(file_path)
+        finally:
+            release_audio(user_id)
 
 
 # Demo endpoint for testing without actual audio
@@ -599,7 +633,7 @@ async def process_demo(
     Useful for demonstrations and testing.
     """
     try:
-        logger.info(f"Processing demo: {demo_id}")
+        logger.info("Processing scripted demo")
 
         # Parse demo_id (format: "animal-emotion", e.g., "dog-happy")
         parts = demo_id.lower().split("-")
@@ -653,53 +687,22 @@ async def process_demo(
         animal = animal_map.get(animal_key)
         emotion = emotion_map.get(emotion_key)
 
-        if not animal:
-            # Try to use any supported animal
-            animal = animal_key.capitalize()
-        if not emotion:
-            # Try to use any supported emotion
-            emotion = emotion_key.capitalize()
-
-        # Generate translation
-        base_translation = translator.translate(animal, emotion)
-        confidence = None  # Scripted example; no model inference or measured score.
-
-        # LLM multilingual translation
-        target_language = language or DEFAULT_LANGUAGE
-        translation_text = finalize_translation(
-            base_translation, animal, emotion, target_language
+        if not animal or not emotion:
+            raise HTTPException(status_code=404, detail="Unknown scripted demo")
+        # Public examples are text/static playback only: no paid providers,
+        # animal emotion assertion, live classification or quota consumption.
+        confidence = None
+        target_language = normalize_language(language or DEFAULT_LANGUAGE)
+        if target_language not in config.SUPPORTED_LANGUAGES:
+            raise HTTPException(status_code=400, detail="Unsupported language")
+        translation_text = (
+            f"यह {animal} की ध्वनि का एक उदाहरण है, पशु की भावना का परीक्षण नहीं।"
+            if target_language.lower().startswith("hi")
+            else f"Scripted {animal.lower()} sound example, not an emotional assessment."
         )
-
-        # Demo audio sample (canned animal sound for the exported demo)
         demo_audio_url = demo_audio_url_for(animal, emotion)
-
-        # Resolve the TTS voice (validated against the target language)
-        resolved_voice = validate_speaker(
-            voice or config.SARVAM_VOICE_ID, target_language
-        )
-
-        # Generate TTS if configured (SARVAM primary, Murf fallback)
+        resolved_voice = None
         audio_url = None
-        if sarvam_client.api_key or config.MURF_API_KEY:
-            logger.info("Generating TTS audio...")
-            audio_content = generate_tts_audio(
-                translation_text, speaker=resolved_voice, language=target_language
-            )
-
-            if audio_content:
-                if SERVERLESS:
-                    # Read-only filesystem: hand the MP3 back as a data URI instead of a static file
-                    audio_url = "data:audio/mpeg;base64," + base64.b64encode(
-                        audio_content
-                    ).decode("ascii")
-                else:
-                    output_filename = f"demo_{demo_id}_{uuid.uuid4().hex[:8]}.mp3"
-                    output_path = os.path.join(config.UPLOAD_DIR, output_filename)
-
-                    with open(output_path, "wb") as f:
-                        f.write(audio_content)
-                    audio_url = f"/static/{output_filename}"
-                logger.info(f"Demo TTS generated: {audio_url}")
 
         return JSONResponse(
             content={
@@ -707,7 +710,8 @@ async def process_demo(
                 "message": "Demo processed successfully",
                 "data": {
                     "animal": animal,
-                    "emotion": emotion,
+                    "emotion": "Not assessed",
+                    "scripted_scenario": emotion,
                     "confidence": confidence,
                     "translation": translation_text,
                     "audio_url": audio_url,
@@ -725,8 +729,8 @@ async def process_demo(
 
     except HTTPException:
         raise
-    except Exception as e:
-        logger.error(f"Error processing demo: {str(e)}", exc_info=True)
+    except Exception:
+        logger.error("Scripted demo request failed")
         return JSONResponse(
             content={"status": "error", "message": "Internal server error"},
             status_code=500,
@@ -743,54 +747,52 @@ async def get_supported():
     }
 
 
-# ElevenLabs dog/cat pre-recorded demo sounds (12 sounds)
+# Cached synthetic SFX only. No network, model inference or public writes.
 @app.get("/api/demo/sounds")
-async def list_elevenlabs_sounds():
-    """
-    List the pre-generated ElevenLabs demo sounds (dog + cat x 6 emotions).
-    Each entry includes its URL, prompt, and expected translations.
-    """
+def list_elevenlabs_sounds():
     sounds = []
-    for s in all_sounds():
-        if not os.path.exists(os.path.join(config.ELEVENLABS_DEMO_DIR, s["filename"])):
+    for item in all_sounds():
+        asset = checked_demo_asset(config.ELEVENLABS_DEMO_DIR, item["filename"])
+        if asset is None:
             continue
+        _, manifest = asset
         sounds.append(
             {
-                "filename": s["filename"],
-                "species": s["species"],
-                "animal": s["animal"],
-                "emotion": s["emotion"],
-                "label": s["label"],
-                "classifier_label": s["classifier_label"],
-                "url": f"/elevenlabs/{s['filename']}",
-                "expected_en": s["expected_en"],
-                "expected_hi": s["expected_hi"],
+                "filename": item["filename"],
+                "species": item["species"],
+                "animal": item["animal"],
+                "event": item["event"],
+                "label": item["label"],
+                "url": f"/elevenlabs/{item['filename']}",
+                "provenance": manifest,
+                "notice": SYNTHETIC_NOTICE,
             }
         )
     return {
         "status": "success",
-        "configured": bool(config.ELEVENLABS_API_KEY),
+        "mode": "prerecorded_synthetic_review_only",
         "total": len(sounds),
         "sounds": sounds,
     }
 
 
-# Serve static files for audio playback (only if directory exists; serverless FS is read-only)
-if os.path.isdir(config.UPLOAD_DIR):
-    app.mount("/static", StaticFiles(directory=config.UPLOAD_DIR), name="static")
+@app.get("/elevenlabs/{filename}")
+def read_elevenlabs_sound(filename: str):
+    asset = checked_demo_asset(config.ELEVENLABS_DEMO_DIR, filename)
+    if asset is None:
+        raise HTTPException(status_code=404, detail="Synthetic demo asset unavailable")
+    content, _ = asset
+    return Response(
+        content,
+        media_type="audio/mpeg",
+        headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"},
+    )
+
 
 # Serve demo audio files (pre-generated animal sounds for the demo flow)
 if os.path.isdir(config.DEMO_AUDIO_DIR):
     app.mount(
         "/demo-audio", StaticFiles(directory=config.DEMO_AUDIO_DIR), name="demo-audio"
-    )
-
-# Serve ElevenLabs pre-generated dog/cat demo sounds
-if os.path.isdir(config.ELEVENLABS_DEMO_DIR):
-    app.mount(
-        "/elevenlabs",
-        StaticFiles(directory=config.ELEVENLABS_DEMO_DIR),
-        name="elevenlabs",
     )
 
 if __name__ == "__main__":

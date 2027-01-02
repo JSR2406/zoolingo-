@@ -53,7 +53,8 @@ function AppContent() {
     const [isHistoryOpen, setIsHistoryOpen] = useState(false);
     const [activeTab, setActiveTab] = useState('record'); // 'record' or 'demo'
     const [language, setLanguage] = useState('hi-IN');
-    const [expectedSound, setExpectedSound] = useState(null);
+    const [syntheticSound, setSyntheticSound] = useState(null);
+    const [rightsConfirmed, setRightsConfirmed] = useState(false);
     const [voice, setVoice] = useState('shubh');
     const [availableVoices, setAvailableVoices] = useState({});
     const [showDetails, setShowDetails] = useState(false);
@@ -76,14 +77,19 @@ function AppContent() {
     }, [language]);
 
     const handleRecordingComplete = async (file) => {
+        if (!rightsConfirmed) {
+            toast.error('Recording permission required', 'Use only your own or authorized audio without private human speech.');
+            return;
+        }
         setIsProcessing(true);
         setResult(null);
-        setExpectedSound(null);
+        setSyntheticSound(null);
 
         const formData = new FormData();
         formData.append("file", file);
         formData.append("language", language);
         formData.append("voice", voice);
+        formData.append("rights_confirmed", "true");
 
         try {
             const response = await fetch(`${API_BASE}/api/process-audio`, {
@@ -105,7 +111,7 @@ function AppContent() {
                 toast.success(data.data.demo_mode ? "Scripted demo" : "Illustrative interpretation", "Not a validated assessment of animal emotion or health.");
 
                 if (data.data.audio_url) {
-                    const audio = new Audio(`${API_BASE}${data.data.audio_url}`);
+                    const audio = new Audio(data.data.audio_url.startsWith('data:audio/') ? data.data.audio_url : `${API_BASE}${data.data.audio_url}`);
                     audioRef.current = audio;
                     audio.play().catch(e => console.log("Auto-play prevented:", e));
                 }
@@ -122,7 +128,7 @@ function AppContent() {
 
     const playSound = useCallback((url) => {
         if (!url) return;
-        const audio = new Audio(url.startsWith('http') ? url : `${API_BASE}${url}`);
+        const audio = new Audio(url.startsWith('http') || url.startsWith('data:audio/') ? url : `${API_BASE}${url}`);
         audio.play().catch(e => console.log("Sound play prevented:", e));
     }, []);
 
@@ -135,7 +141,7 @@ function AppContent() {
     const handleDemoSelect = async (demo) => {
         setIsProcessing(true);
         setResult(null);
-        setExpectedSound(null);
+        setSyntheticSound(null);
 
         // Play the animal's sample sound right away
         playDemoSample(demo.animal, demo.emotion);
@@ -162,7 +168,7 @@ function AppContent() {
 
                 // Auto-play the translated voice (fixes silent demo audio)
                 if (data.data.audio_url) {
-                    const audio = new Audio(`${API_BASE}${data.data.audio_url}`);
+                    const audio = new Audio(data.data.audio_url.startsWith('data:audio/') ? data.data.audio_url : `${API_BASE}${data.data.audio_url}`);
                     audioRef.current = audio;
                     audio.play().catch(e => console.log("Auto-play prevented:", e));
                 }
@@ -177,54 +183,24 @@ function AppContent() {
         }
     };
 
-    // ElevenLabs demo mode: play the pre-recorded sound, then classify it live
+    // Synthetic demo playback only; never post generated media as real input,
+    // trigger a provider request, or report expected/predicted animal emotions.
     const handleElevenLabsPlay = async (sound) => {
         setIsProcessing(true);
         setResult(null);
-        setExpectedSound(sound);
-
+        setSyntheticSound(null);
         try {
-            const res = await fetch(`${API_BASE}${sound.url}`);
-            if (!res.ok) throw new Error(`Sound fetch failed: ${res.status}`);
-            const blob = await res.blob();
-
-            // Play it audibly for the audience (real server URL so the E2E can assert it)
+            const safe = sound.provenance?.synthetic === true
+                && sound.provenance?.model_id === 'eleven_text_to_sound_v3'
+                && /^\/elevenlabs\/[a-z-]+_[a-z-]+\.mp3$/.test(sound.url);
+            if (!safe) throw new Error('Unverified synthetic demo asset');
             const preview = new Audio(`${API_BASE}${sound.url}`);
-            await preview.play().catch(e => console.log("Preview play prevented:", e));
-
-            // Route the same audio through the real classification + translation pipeline
-            const formData = new FormData();
-            formData.append("file", new File([blob], sound.filename, { type: "audio/wav" }));
-            formData.append("language", language);
-            formData.append("voice", voice);
-
-            const response = await fetch(`${API_BASE}/api/process-audio`, {
-                method: 'POST',
-                body: formData,
-            });
-            const data = await response.json();
-
-            if (data.status === "success") {
-                const newResult = {
-                    ...data.data,
-                    id: Date.now(),
-                    timestamp: new Date().toISOString()
-                };
-                setResult(newResult);
-                setHistory(prev => [newResult, ...prev].slice(0, 20));
-                toast.success(data.data.demo_mode ? "Scripted demo" : "Illustrative interpretation", "Not a validated assessment of animal emotion or health.");
-
-                if (data.data.audio_url) {
-                    const audio = new Audio(`${API_BASE}${data.data.audio_url}`);
-                    audioRef.current = audio;
-                    audio.play().catch(e => console.log("Auto-play prevented:", e));
-                }
-            } else {
-                toast.error("Processing Failed", data.detail || data.message || "Could not process the demo sound");
-            }
-        } catch (error) {
-            console.error("ElevenLabs Demo Error:", error);
-            toast.error("Demo Failed", "Could not play the ElevenLabs demo sound. Is the backend running?");
+            audioRef.current = preview;
+            await preview.play();
+            setSyntheticSound(sound);
+            toast.success('Synthetic demo', 'AI-generated sound effect; not live inference.');
+        } catch {
+            toast.error('Demo unavailable', 'This verified-provenance demo asset could not be played.');
         } finally {
             setIsProcessing(false);
         }
@@ -232,7 +208,7 @@ function AppContent() {
 
     const playAudio = useCallback((url) => {
         if (url) {
-            const audio = new Audio(url.startsWith('http') ? url : `${API_BASE}${url}`);
+            const audio = new Audio(url.startsWith('http') || url.startsWith('data:audio/') ? url : `${API_BASE}${url}`);
             audio.play().catch(e => console.log("Audio play prevented:", e));
         } else if (audioRef.current) {
             audioRef.current.play();
@@ -280,7 +256,7 @@ function AppContent() {
                     transition={{ delay: 0.2 }}
                     className="text-text-secondary text-lg max-w-md mx-auto"
                 >
-                    Voice-first AI agent that translates animal sounds into human language
+                    Experimental audio-event descriptions, not animal emotion or language translation
                 </motion.p>
 
                 {/* Language Selector */}
@@ -396,6 +372,7 @@ function AppContent() {
                                                     ? `Audio-event score: ${Math.round(result.confidence * 100)} / 100 (uncalibrated)`
                                                     : "No measured score"}
                                         </span>
+                                        {result.audio_event && <span className="text-sm text-text-secondary">Audio event: {result.audio_event}</span>}
                                         {result.language && (
                                             <span className="text-xs text-text-muted uppercase tracking-wide">
                                                 {LANGUAGE_LABELS[result.language] || result.language}
@@ -469,26 +446,11 @@ function AppContent() {
                                     </div>
                                 </motion.div>
 
-                                {/* Expected vs Predicted (ElevenLabs demo) */}
-                                {expectedSound && (
-                                    <motion.div
-                                        initial={{ opacity: 0, y: 10 }}
-                                        animate={{ opacity: 1, y: 0 }}
-                                        className="flex flex-wrap items-center justify-center gap-2 text-xs"
-                                    >
-                                        <span className="px-2.5 py-1 rounded-full bg-white/5 border border-glass-border text-text-secondary">
-                                            Expected: <b className="text-text-primary">{expectedSound.label}</b>
-                                        </span>
-                                        <span className="text-text-muted">→</span>
-                                        <span className="px-2.5 py-1 rounded-full bg-white/5 border border-glass-border text-text-secondary">
-                                            Illustrative label: <b className="text-text-primary">{result.emotion}</b>
-                                        </span>
-                                    </motion.div>
-                                )}
                             </motion.div>
                         )}
                     </AnimatePresence>
 
+                    {syntheticSound && <p className="p-3 text-sm border border-glass-border rounded-xl text-text-secondary">Synthetic example: {syntheticSound.label} {syntheticSound.animal}. AI-generated, not a real recording or measured inference.</p>}
                     {/* Tab Switcher */}
                     <div className="flex items-center justify-center">
                         <div className="glass-panel rounded-xl p-1 flex">
@@ -523,10 +485,15 @@ function AppContent() {
                                     animate={{ opacity: 1, x: 0 }}
                                     exit={{ opacity: 0, x: 20 }}
                                 >
-                                    <AudioRecorder
+                                    <label className="flex gap-2 text-sm text-text-secondary mb-3">
+                                        <input type="checkbox" checked={rightsConfirmed} onChange={event => setRightsConfirmed(event.target.checked)} disabled={isProcessing} />
+                                        I own this recording or have permission to process it. It contains no private human speech. This is not consent to research or training use.
+                                    </label>
+                                    <p className="text-xs text-text-muted mb-3">Short clips up to five seconds. Live analysis requires authenticated access; the scripted demo works without an account.</p>
+                                    {rightsConfirmed && <AudioRecorder
                                         onRecordingComplete={handleRecordingComplete}
                                         isProcessing={isProcessing}
-                                    />
+                                    />}
                                 </motion.div>
                             ) : (
                                 <motion.div

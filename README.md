@@ -5,11 +5,11 @@
 [![CI/CD](https://github.com/JSR2406/zoolingo-/actions/workflows/ci-cd.yml/badge.svg)](https://github.com/JSR2406/zoolingo-/actions)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Docker](https://img.shields.io/badge/Docker-Ready-blue.svg)](https://www.docker.com/)
-[![Production Ready](https://img.shields.io/badge/Production-Ready-green.svg)](https://zoolingo-deploy.vercel.app)
+[![Review Candidate](https://img.shields.io/badge/Review-Candidate-yellow.svg)](https://github.com/JSR2406/zoolingo-/pulls)
 
 **Live Demo:** [https://zoolingo-deploy.vercel.app](https://zoolingo-deploy.vercel.app)
 
-ZooLingo is a **production-ready** voice-first AI agent that translates live animal vocalizations into actionable, natural human language using **SARVAM Bulbul v3 TTS** and **Sarvam-105B** for multilingual translation.
+ZooLingo is a **experimental** voice-first prototype for observable animal-associated acoustic events and bilingual illustrative descriptions; not language translation, emotion inference, intent assessment or veterinary diagnosis.
 
 ## 🎯 Key Differentiators (vs PettiChat, MeowTalk)
 
@@ -28,12 +28,12 @@ ZooLingo is a **production-ready** voice-first AI agent that translates live ani
 ### Core Functionality
 - **Real-time Audio Processing**: Captures and analyzes animal sounds (WAV, MP3, OGG, FLAC, M4A, WebM)
 - **Deterministic Animal Classification**: Spectral-feature analysis distinguishes Dog vs Cat vs 13+ other animals
-- **Emotion & Intent Classification**: Detects emotions (Happy, Angry, Sad, Hungry, Pain, Excited, Scared, Curious, Playful, Calm, Demanding, Alert)
-- **Natural Language Translation**: Maps animal emotion to human-readable text
-- **LLM Translation**: Sarvam-105B for natural, context-aware translations
+- **Audio Event Description**: Describes a possible known audio event; no claimed emotion, intent or health assessment.
+- **Bilingual Description**: Deterministic Hindi/English descriptions of audio events.
+- **Legacy LLM Adapter**: Retained in source; not used to infer animal intent in reviewed audio/demo endpoints.
 - **Lifelike Voice Response**: SARVAM Bulbul v3 TTS (primary) with Murf fallback
 - **Uncertainty Gate**: Rejects unreadable, short or quiet audio and abstains when the local model is unavailable, its event score is below 0.5, or the two top animal votes differ by less than 0.1. These are conservative prototype thresholds, not calibrated confidence.
-- **Possible Interpretations**: Up to 3 alternative emotion interpretations with probabilities
+- **Uncertainty**: No measured emotion probabilities; local event score is uncalibrated.
 
 ### Supported Languages
 - 🇮🇳 **हिंदी (Hindi)** - Native Hindi TTS + LLM translation via SARVAM
@@ -52,8 +52,9 @@ ZooLingo is a **production-ready** voice-first AI agent that translates live ani
 | hi-IN | `shubh`, `ritu`, `tanya` | `shubh` |
 | en-IN | `neha`, `rohan` | `neha` |
 
-### ElevenLabs Sound-Effect Demo
-12 pre-generated dog/cat sound effects (6 emotions × 2 species) served from `/api/demo/sounds`.
+### ElevenLabs synthetic demo review
+
+Twelve operator-generated sound-effect prompts describe observable dog/cat acoustic events. The public endpoint serves only pre-generated MP3 assets with matching synthetic v3 provenance, never generating audio or treating it as real animal data. Existing unverified/legacy WAV files are not exposed by this endpoint. Run the generator without flags to preview its estimated credit cost; execution requires separate explicit approval, configuration and credit cap. [Pilot architecture, safety and data plan](docs/VOICE-PILOT-READINESS.md).
 
 ## 🛠️ Tech Stack
 
