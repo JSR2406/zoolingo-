@@ -4,7 +4,7 @@ on:
   push:
     branches: [ main, develop ]
   pull_request:
-    branches: [ main ]
+    branches: [ main, "review/audio-output-contract-20270102" ]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
