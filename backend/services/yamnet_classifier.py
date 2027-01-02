@@ -235,7 +235,7 @@ class YAMNetAnimalClassifier:
         try:
             data = self._load_audio(file_path)
         except Exception as exc:
-            logger.error("Failed to decode %s: %s", file_path, exc)
+            logger.warning("Unable to decode input audio")
             return None
 
         if (
@@ -244,13 +244,26 @@ class YAMNetAnimalClassifier:
             or len(data) < self.SAMPLE_RATE // 10
             or self._audio_energy(data) < 1e-4
         ):
-            logger.warning("Audio too short/empty: %s", file_path)
+            logger.warning("Input audio too short or empty")
             return None
 
-        scores, _embeddings, _spectrogram = self._model(data)
-        frame_scores = scores.numpy()
-        mean_scores = np.mean(frame_scores, axis=0)
-        if not np.isfinite(mean_scores).all():
+        try:
+            scores, _embeddings, _spectrogram = self._model(data)
+            frame_scores = np.asarray(scores.numpy())
+            # Reject malformed or unexpected output before aggregating evidence.
+            if (
+                frame_scores.ndim != 2
+                or frame_scores.shape[0] == 0
+                or not self._class_names
+                or set(self._class_names) != set(range(frame_scores.shape[1]))
+                or not np.isfinite(frame_scores).all()
+                or np.any(frame_scores < 0)
+                or np.any(frame_scores > 1)
+            ):
+                return None
+            mean_scores = np.mean(frame_scores, axis=0)
+        except Exception:
+            logger.warning("YAMNet inference unavailable or invalid")
             return None
 
         top_idx = np.argsort(mean_scores)[::-1][:top_k]
@@ -280,7 +293,7 @@ class YAMNetAnimalClassifier:
                     emotion_votes[emotion] = emotion_votes.get(emotion, 0.0) + w * score
 
         if not animal_votes:
-            logger.info("No animal sound events detected for %s", file_path)
+            logger.info("No animal sound events detected")
             return None
 
         animal = max(animal_votes, key=animal_votes.get)
@@ -310,8 +323,7 @@ class YAMNetAnimalClassifier:
             "evidence": evidence,
         }
         logger.info(
-            "YAMNet classify %s -> %s-%s (conf=%s)",
-            os.path.basename(file_path),
+            "YAMNet event classification %s-%s (score=%s)",
             animal,
             emotion,
             animal_conf,
