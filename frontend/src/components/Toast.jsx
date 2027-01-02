@@ -50,6 +50,7 @@ const Toast = ({ id, type, title, message, onDismiss }) => {
 
     return (
         <motion.div
+            role={type === "error" ? "alert" : "status"}
             initial={{ opacity: 0, x: 100, scale: 0.9 }}
             animate={{ opacity: 1, x: 0, scale: 1 }}
             exit={{ opacity: 0, x: 100, scale: 0.9 }}
@@ -69,6 +70,7 @@ const Toast = ({ id, type, title, message, onDismiss }) => {
                 )}
             </div>
             <button
+                aria-label="Dismiss notification"
                 onClick={() => onDismiss(id)}
                 className="text-text-muted hover:text-text-secondary transition-colors"
             >

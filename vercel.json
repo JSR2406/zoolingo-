@@ -29,6 +29,7 @@
     { "src": "/health", "dest": "api/index.py" },
     { "src": "/docs", "dest": "api/index.py" },
     { "src": "/openapi.json", "dest": "api/index.py" },
+    { "src": "/zoolingo-mark.svg", "dest": "/frontend/dist/zoolingo-mark.svg" },
     { "src": "/assets/(.*)", "dest": "/frontend/dist/assets/$1" },
     { "src": "/metrics", "dest": "api/index.py" },
     { "handle": "filesystem" },

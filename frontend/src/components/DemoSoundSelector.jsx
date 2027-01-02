@@ -132,7 +132,8 @@ const DemoSoundSelector = ({ onSelectDemo, isProcessing }) => {
                     <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-text-muted" />
                     <input
                         type="text"
-                        placeholder="Search demo sounds..."
+                        placeholder="Search examples…"
+                        aria-label="Search scripted examples"
                         value={searchTerm}
                         onChange={(e) => setSearchTerm(e.target.value)}
                         className="w-full pl-10 pr-4 py-2 rounded-xl bg-white/5 border border-glass-border text-text-primary placeholder-text-muted focus:outline-none focus:border-primary transition-colors"
@@ -147,6 +148,7 @@ const DemoSoundSelector = ({ onSelectDemo, isProcessing }) => {
 
                     {/* Animal Filter */}
                     <select
+                        aria-label="Filter by animal"
                         value={selectedAnimal}
                         onChange={(e) => setSelectedAnimal(e.target.value)}
                         className="px-3 py-1.5 rounded-lg bg-white/5 border border-glass-border text-text-secondary text-sm focus:outline-none focus:border-primary cursor-pointer"
@@ -159,11 +161,12 @@ const DemoSoundSelector = ({ onSelectDemo, isProcessing }) => {
 
                     {/* Emotion Filter */}
                     <select
+                        aria-label="Filter by illustrative label"
                         value={selectedEmotion}
                         onChange={(e) => setSelectedEmotion(e.target.value)}
                         className="px-3 py-1.5 rounded-lg bg-white/5 border border-glass-border text-text-secondary text-sm focus:outline-none focus:border-primary cursor-pointer"
                     >
-                        <option value="">All Emotions</option>
+                        <option value="">All Labels</option>
                         {UNIQUE_EMOTIONS.map(emotion => (
                             <option key={emotion} value={emotion}>{emotion}</option>
                         ))}
@@ -254,7 +257,7 @@ const DemoSoundSelector = ({ onSelectDemo, isProcessing }) => {
             )}
 
             <p className="text-xs text-text-muted text-center">
-                Select any demo to hear your pet's translation
+                Select an example to hear a sample and view its scripted interpretation.
             </p>
         </div>
     );

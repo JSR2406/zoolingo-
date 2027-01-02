@@ -7,7 +7,7 @@ const LANGUAGES = [
     { code: 'en-IN', label: 'English', full: 'English' },
 ];
 
-const LanguageSelector = ({ value, onChange }) => {
+const LanguageSelector = ({ value, onChange, disabled }) => {
     return (
         <div className="flex items-center gap-2">
             <Languages className="w-4 h-4 text-primary" />
@@ -18,6 +18,8 @@ const LanguageSelector = ({ value, onChange }) => {
                         <button
                             key={lang.code}
                             onClick={() => onChange(lang.code)}
+                            disabled={disabled}
+                            aria-pressed={active}
                             className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition-all ${
                                 active
                                     ? 'bg-primary text-white'

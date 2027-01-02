@@ -31,12 +31,13 @@ const ElevenLabsDemo = ({ onPlaySound, isProcessing }) => {
         <div className="w-full space-y-3 border-t border-glass-border pt-4">
             <button
                 onClick={() => setOpen(!open)}
+                aria-expanded={open}
                 className="w-full flex items-center justify-between px-4 py-3 rounded-xl glass-panel border border-glass-border hover:border-white/20 transition-colors group"
             >
                 <span className="flex items-center gap-2 text-sm font-semibold text-text-primary">
                     <Sparkles className="w-4 h-4 text-primary" />
                     ElevenLabs Demo Sounds
-                    <span className="text-[10px] text-text-muted font-normal">(Dog &amp; Cat · 12)</span>
+                    <span className="text-[10px] text-text-muted font-normal">({sounds.length} available)</span>
                 </span>
                 {open ? <ChevronUp className="w-4 h-4 text-text-secondary" /> : <ChevronDown className="w-4 h-4 text-text-secondary" />}
             </button>
@@ -48,8 +49,7 @@ const ElevenLabsDemo = ({ onPlaySound, isProcessing }) => {
                     className="overflow-hidden"
                 >
                     <p className="text-[11px] text-text-muted mb-2">
-                        Play the pre-recorded sound, then watch ZooLingo classify it live and translate it
-                        in your selected language.
+                        Play a generated sample and request experimental audio-event analysis. An unavailable or uncertain model may abstain entirely.
                     </p>
                     <div className="grid grid-cols-2 gap-2 max-h-[240px] overflow-y-auto pr-1 custom-scrollbar">
                         {sounds.map(sound => (
@@ -86,7 +86,7 @@ const ElevenLabsDemo = ({ onPlaySound, isProcessing }) => {
                     </div>
                     {sounds.length === 0 && (
                         <p className="text-xs text-text-muted text-center py-3">
-                            No ElevenLabs sounds found. Run <code className="text-primary">python generate_elevenlabs_sounds.py</code>.
+                            No sample audio is currently available from this service.
                         </p>
                     )}
                 </motion.div>
