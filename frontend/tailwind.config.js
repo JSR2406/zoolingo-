@@ -7,15 +7,15 @@ export default {
     theme: {
         extend: {
             colors: {
-                'primary': '#10B981',
-                'primary-dark': '#059669',
-                'primary-light': '#34D399',
-                'bg-dark': '#0F1419',
-                'bg-card': 'rgba(30, 41, 59, 0.8)',
-                'glass-border': 'rgba(255, 255, 255, 0.1)',
-                'text-primary': '#F8FAFC',
-                'text-secondary': '#94A3B8',
-                'text-muted': '#64748B',
+                'primary': '#F2C487',
+                'primary-dark': '#D6A66A',
+                'primary-light': '#FFE0AE',
+                'bg-dark': '#242429',
+                'bg-card': '#302F34',
+                'glass-border': '#4A474C',
+                'text-primary': '#F5F0E8',
+                'text-secondary': '#C4C1BA',
+                'text-muted': '#A8A59E',
                 // Emotion colors
                 'emotion-happy': '#FCD34D',
                 'emotion-angry': '#EF4444',
@@ -24,7 +24,7 @@ export default {
                 'emotion-pain': '#A78BFA',
             },
             fontFamily: {
-                'inter': ['Inter', 'sans-serif'],
+                'inter': ['ui-sans-serif','system-ui','sans-serif'],
             },
             animation: {
                 'pulse-slow': 'pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite',

@@ -1,8 +1,24 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Clock, Volume2, Trash2, ChevronRight } from 'lucide-react';
 
 const HistoryPanel = ({ history, onPlayAudio, onClearHistory, isOpen, onClose }) => {
+    const closeButton=useRef(null);
+    const panel=useRef(null);
+    useEffect(()=>{
+        if(!isOpen)return;
+        const prior=document.activeElement;
+        const frame=requestAnimationFrame(()=>closeButton.current?.focus());
+        return ()=>{cancelAnimationFrame(frame);prior?.focus?.();};
+    },[isOpen]);
+    function onDialogKeys(e){
+        if(e.key==='Escape'){e.preventDefault();onClose();return;}
+        if(e.key!=='Tab')return;
+        const buttons=[...panel.current.querySelectorAll('button:not(:disabled),a[href],input:not(:disabled)')];
+        const first=buttons[0],last=buttons[buttons.length-1];
+        if(e.shiftKey && document.activeElement===first){e.preventDefault();last?.focus();}
+        if(!e.shiftKey && document.activeElement===last){e.preventDefault();first?.focus();}
+    }
     const getEmotionEmoji = (emotion) => {
         const map = {
             "Happy": "😊",
@@ -48,6 +64,7 @@ const HistoryPanel = ({ history, onPlayAudio, onClearHistory, isOpen, onClose })
                         animate={{ x: 0 }}
                         exit={{ x: '100%' }}
                         transition={{ type: 'spring', damping: 25, stiffness: 200 }}
+                        ref={panel} role="dialog" aria-modal="true" aria-label="Session history" onKeyDown={onDialogKeys}
                         className="fixed right-0 top-0 h-full w-full max-w-md bg-bg-dark/95 backdrop-blur-xl border-l border-glass-border z-50 flex flex-col"
                     >
                         {/* Header */}
@@ -55,9 +72,10 @@ const HistoryPanel = ({ history, onPlayAudio, onClearHistory, isOpen, onClose })
                             <div className="flex items-center justify-between">
                                 <div className="flex items-center gap-3">
                                     <Clock className="w-5 h-5 text-primary" />
-                                    <h2 className="text-xl font-bold text-text-primary">Translation History</h2>
+                                    <h2 className="text-xl font-bold text-text-primary">Session history</h2>
                                 </div>
                                 <button
+                                    ref={closeButton} aria-label="Close session history"
                                     onClick={onClose}
                                     className="p-2 hover:bg-white/10 rounded-lg transition-colors"
                                 >
@@ -80,7 +98,7 @@ const HistoryPanel = ({ history, onPlayAudio, onClearHistory, isOpen, onClose })
                             {history.length === 0 ? (
                                 <div className="flex flex-col items-center justify-center h-full text-center">
                                     <div className="text-6xl mb-4">🐾</div>
-                                    <p className="text-text-secondary">No translations yet</p>
+                                    <p className="text-text-secondary">No interpretations in this session</p>
                                     <p className="text-text-muted text-sm">Record or upload animal sounds to get started</p>
                                 </div>
                             ) : (
@@ -102,7 +120,7 @@ const HistoryPanel = ({ history, onPlayAudio, onClearHistory, isOpen, onClose })
 
                                                 {/* Content */}
                                                 <div className="flex-1 min-w-0">
-                                                    <div className="flex items-center gap-2 mb-1">
+                                                    <div className="flex flex-wrap items-center gap-2 mb-1">
                                                         <span className="text-sm font-semibold text-text-primary">
                                                             {item.animal}
                                                         </span>
