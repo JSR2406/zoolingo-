@@ -86,3 +86,47 @@ def test_yamnet_requires_local_model(monkeypatch):
     detector = YAMNetAnimalClassifier()
     with pytest.raises(RuntimeError, match="Local YAMNet SavedModel not configured"):
         detector._ensure_model()
+
+
+@pytest.mark.parametrize(
+    "scores",
+    [
+        [0.8, 0.1],
+        [],
+        [[0.8, 0.1, 0.0]],
+        [[1.2, 0.1]],
+        [[0.8, -0.2]],
+        [[0.8, float("nan")]],
+        [[0.8, 0.1], [float("inf"), 0.1]],
+    ],
+)
+def test_malformed_yamnet_output_abstains(scores, monkeypatch):
+    from services.yamnet_classifier import YAMNetAnimalClassifier
+
+    class ScoreTensor:
+        def numpy(self):
+            return np.array(scores)
+
+    detector = YAMNetAnimalClassifier()
+    detector._class_names = {0: "Bark", 1: "Meow"}
+    detector._model = lambda wave: (ScoreTensor(), None, None)
+    monkeypatch.setattr(
+        detector, "_load_audio", lambda path: np.ones(1600, dtype=np.float32) * 0.02
+    )
+    assert detector.classify("synthetic.wav") is None
+
+
+def test_yamnet_failure_abstains_without_logging_file(monkeypatch, caplog):
+    from services.yamnet_classifier import YAMNetAnimalClassifier
+
+    def unavailable(wave):
+        raise RuntimeError("private-input-name.wav")
+
+    detector = YAMNetAnimalClassifier()
+    detector._class_names = {0: "Bark"}
+    detector._model = unavailable
+    monkeypatch.setattr(
+        detector, "_load_audio", lambda path: np.ones(1600, dtype=np.float32) * 0.02
+    )
+    assert detector.classify("private-input-name.wav") is None
+    assert "private-input-name.wav" not in caplog.text
