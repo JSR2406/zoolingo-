@@ -163,7 +163,7 @@ const DemoSoundSelector = ({ onSelectDemo, isProcessing }) => {
                         onChange={(e) => setSelectedEmotion(e.target.value)}
                         className="px-3 py-1.5 rounded-lg bg-white/5 border border-glass-border text-text-secondary text-sm focus:outline-none focus:border-primary cursor-pointer"
                     >
-                        <option value="">All Emotions</option>
+                        <option value="">All scripted scenarios</option>
                         {UNIQUE_EMOTIONS.map(emotion => (
                             <option key={emotion} value={emotion}>{emotion}</option>
                         ))}
@@ -218,10 +218,10 @@ const DemoSoundSelector = ({ onSelectDemo, isProcessing }) => {
                                 <span className="text-2xl flex-shrink-0">{sound.emoji}</span>
                                 <div className="flex-1 min-w-0">
                                     <p className="font-semibold text-text-primary text-xs truncate">
-                                        {sound.label}
+                                        Scripted {sound.animal} example
                                     </p>
                                     <p className="text-[10px] text-text-muted truncate">
-                                        {sound.description}
+                                        Scenario (not measured): {sound.emotion}
                                     </p>
                                 </div>
                                 <div className="w-6 h-6 rounded-full flex items-center justify-center bg-white/5 group-hover:bg-white/10 transition-colors flex-shrink-0">
@@ -254,7 +254,7 @@ const DemoSoundSelector = ({ onSelectDemo, isProcessing }) => {
             )}
 
             <p className="text-xs text-text-muted text-center">
-                Select any demo to hear your pet's translation
+                Scripted examples only. They do not infer what an animal feels or needs.
             </p>
         </div>
     );

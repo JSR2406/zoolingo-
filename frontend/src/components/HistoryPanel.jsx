@@ -55,7 +55,7 @@ const HistoryPanel = ({ history, onPlayAudio, onClearHistory, isOpen, onClose })
                             <div className="flex items-center justify-between">
                                 <div className="flex items-center gap-3">
                                     <Clock className="w-5 h-5 text-primary" />
-                                    <h2 className="text-xl font-bold text-text-primary">Translation History</h2>
+                                    <h2 className="text-xl font-bold text-text-primary">Audio-event History</h2>
                                 </div>
                                 <button
                                     onClick={onClose}
@@ -80,7 +80,7 @@ const HistoryPanel = ({ history, onPlayAudio, onClearHistory, isOpen, onClose })
                             {history.length === 0 ? (
                                 <div className="flex flex-col items-center justify-center h-full text-center">
                                     <div className="text-6xl mb-4">🐾</div>
-                                    <p className="text-text-secondary">No translations yet</p>
+                                    <p className="text-text-secondary">No examples yet</p>
                                     <p className="text-text-muted text-sm">Record or upload animal sounds to get started</p>
                                 </div>
                             ) : (
@@ -107,7 +107,7 @@ const HistoryPanel = ({ history, onPlayAudio, onClearHistory, isOpen, onClose })
                                                             {item.animal}
                                                         </span>
                                                         <span className="text-xs px-2 py-0.5 rounded-full bg-white/10 text-text-secondary">
-                                                            {getEmotionEmoji(item.emotion)} {item.emotion}
+                                                            {item.audio_event || 'Not assessed'}
                                                         </span>
                                                         <span className="text-xs text-text-muted ml-auto">
                                                             {formatTime(item.timestamp)}

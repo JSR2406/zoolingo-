@@ -15,38 +15,52 @@ except ImportError:
     logger.warning("Librosa not available. Audio processing will use fallback mode.")
 
 
+MAX_AUDIO_SECONDS = 5
+
+
 def load_audio_to_numpy(file_path, sr=22050):
-    """
-    Load audio (including WebM/Opus from mic recordings) to a mono float32
-    numpy array resampled to `sr`. Returns (y, sr) or (None, sr) on failure.
-    """
+    """Decode a bounded clip; no filename or provider/private details in logs."""
     ext = os.path.splitext(file_path)[1].lower()
+    limit = MAX_AUDIO_SECONDS * sr
     try:
         if LIBROSA_AVAILABLE and ext not in (".webm", ".opus"):
-            y, actual_sr = librosa.load(file_path, sr=sr, mono=True)
-            return y, sr
-        # WebM/Opus (and any other unsupported container) via PyAV + numpy
-        import av
-        import numpy as np
+            # Read one bounded lookahead rather than accepting long compressed inputs.
+            y, _ = librosa.load(
+                file_path, sr=sr, mono=True, duration=MAX_AUDIO_SECONDS + 0.1
+            )
+            return (y, sr) if len(y) <= limit else (None, sr)
 
-        container = av.open(file_path)
-        stream = container.streams.audio[0]
+        import av
+
         frames = []
-        resampler = av.AudioResampler(format="fltp", layout="mono", rate=sr)
-        for frame in container.decode(stream):
-            for out_frame in resampler.resample(frame):
-                arr = out_frame.to_ndarray()
-                if arr.ndim > 1:
-                    arr = arr[0]
+        samples = 0
+        decoded_frames = 0
+        with av.open(file_path) as container:
+            if not container.streams.audio:
+                return None, sr
+            stream = container.streams.audio[0]
+            resampler = av.AudioResampler(format="fltp", layout="mono", rate=sr)
+            for frame in container.decode(stream):
+                decoded_frames += 1
+                if decoded_frames > 1500:
+                    return None, sr
+                for output in resampler.resample(frame):
+                    arr = output.to_ndarray().reshape(-1)
+                    samples += arr.size
+                    if samples > limit:
+                        return None, sr
+                    frames.append(arr)
+            for output in resampler.resample(None):
+                arr = output.to_ndarray().reshape(-1)
+                samples += arr.size
+                if samples > limit:
+                    return None, sr
                 frames.append(arr)
-        container.close()
         if not frames:
-            logger.warning("No audio frames decoded from %s", file_path)
             return None, sr
-        y = np.concatenate(frames)
-        return y.astype(np.float32), sr
-    except Exception as e:
-        logger.error(f"Error loading audio {file_path}: {e}")
+        return np.concatenate(frames).astype(np.float32), sr
+    except Exception:
+        logger.warning("Unable to decode bounded audio")
         return None, sr
 
 
@@ -64,7 +78,7 @@ def load_and_preprocess_audio(file_path, duration=3, sr=22050):
     """
     try:
         if not os.path.exists(file_path):
-            logger.error(f"Audio file not found: {file_path}")
+            logger.warning("Audio input unavailable")
             return None
 
         # Load raw audio
@@ -108,18 +122,14 @@ def load_and_preprocess_audio(file_path, duration=3, sr=22050):
         )
         return features
 
-    except Exception as e:
-        logger.error(f"Error processing audio: {e}")
+    except Exception:
+        logger.warning("Audio feature extraction failed")
         return None
 
 
 def _load_raw_audio(file_path, duration, sr):
     """Load raw audio waveform using librosa or PyAV fallback."""
-    ext = os.path.splitext(file_path)[1].lower()
-    if ext in (".webm", ".opus"):
-        return load_audio_to_numpy(file_path, sr=sr)
-    y, _ = librosa.load(file_path, sr=sr, duration=duration, mono=True)
-    return y, sr
+    return load_audio_to_numpy(file_path, sr=sr)
 
 
 def _extract_all_features(y, sr):

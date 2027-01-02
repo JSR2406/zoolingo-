@@ -35,7 +35,7 @@ class Config:
 
     # ElevenLabs - sound-effect generation for the dog/cat demo mode
     ELEVENLABS_API_KEY = os.getenv("ELEVENLABS_API_KEY", "")
-    # Pre-generated demo/training sounds live under the repo-level data/ tree
+    # Pre-generated synthetic demo assets with manifest; never training ground truth.
     _REPO_ROOT = _BACKEND_DIR.parent
     ELEVENLABS_DEMO_DIR = os.getenv(
         "ELEVENLABS_DEMO_DIR",

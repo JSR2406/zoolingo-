@@ -52,7 +52,11 @@ class MurfClient:
                 )
 
                 response = requests.post(
-                    self.base_url, json=payload, headers=headers, timeout=self.timeout
+                    self.base_url,
+                    json=payload,
+                    headers=headers,
+                    timeout=self.timeout,
+                    allow_redirects=False,
                 )
 
                 if response.status_code == 200:
@@ -69,9 +73,7 @@ class MurfClient:
                         time.sleep(2**attempt)  # Exponential backoff
                         continue
                 else:
-                    logger.error(
-                        f"Murf API Error {response.status_code}: {response.text}"
-                    )
+                    logger.error("Murf API HTTP failure: %s", response.status_code)
                     if attempt < retries:
                         continue
                     return None
@@ -86,8 +88,8 @@ class MurfClient:
                 if attempt < retries:
                     continue
                 return None
-            except Exception as e:
-                logger.error(f"Unexpected error calling Murf API: {e}")
+            except Exception:
+                logger.error("Unexpected error calling Murf API")
                 return None
 
         return None
