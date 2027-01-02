@@ -3,6 +3,7 @@
 import os
 import sys
 import tempfile
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -73,6 +74,7 @@ def auth_headers():
             "sub": "fixture-user",
             "email": "fixture@example.com",
             "role": "authenticated",
+            "exp": datetime.now(timezone.utc) + timedelta(minutes=10),
         },
         os.environ["SUPABASE_JWT_SECRET"],
         algorithm="HS256",

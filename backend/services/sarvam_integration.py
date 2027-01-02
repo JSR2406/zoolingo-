@@ -97,8 +97,10 @@ class SarvamTTSClient:
                 headers=self.headers,
                 json=payload,
                 timeout=30,
+                allow_redirects=False,
             )
-            response.raise_for_status()
+            if response.status_code != 200:
+                return {"success": False, "error": "SARVAM TTS unavailable"}
 
             result = response.json()
             latency_ms = int((time.time() - start_time) * 1000)
@@ -118,8 +120,8 @@ class SarvamTTSClient:
             if audios:
                 try:
                     audio_data = base64.b64decode(audios[0])
-                except Exception as e:
-                    print(f"Warning: Failed to decode audio: {str(e)}")
+                except Exception:
+                    print("Warning: Failed to decode speech audio")
 
             # Save audio file if path provided
             if save_path and audio_data:
@@ -138,10 +140,10 @@ class SarvamTTSClient:
                 "usage_stats": self.usage_stats.copy(),
             }
 
-        except requests.exceptions.RequestException as e:
+        except requests.exceptions.RequestException:
             return {
                 "success": False,
-                "error": f"SARVAM TTS API error: {str(e)}",
+                "error": "SARVAM TTS API unavailable",
                 "latency_ms": int((time.time() - start_time) * 1000),
             }
 

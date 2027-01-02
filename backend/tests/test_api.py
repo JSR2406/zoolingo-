@@ -171,7 +171,12 @@ def test_process_audio_valid_mock(inferred_audio):
     headers, _ = get_auth_headers("audio_user@example.com")
 
     files = {"file": ("test.wav", inferred_audio, "audio/wav")}
-    response = client.post("/api/process-audio", files=files, data={"rights_confirmed": "true"}, headers=headers)
+    response = client.post(
+        "/api/process-audio",
+        files=files,
+        data={"rights_confirmed": "true"},
+        headers=headers,
+    )
 
     # Should succeed even with mock data
     assert response.status_code == 200, f"Process failed: {response.text}"
@@ -235,7 +240,12 @@ def test_process_audio_invalid_extension():
     """Test process audio with invalid file extension (authenticated)"""
     headers, _ = get_auth_headers("ext_user@example.com")
     files = {"file": ("test.txt", b"fake content", "text/plain")}
-    response = client.post("/api/process-audio", files=files, data={"rights_confirmed": "true"}, headers=headers)
+    response = client.post(
+        "/api/process-audio",
+        files=files,
+        data={"rights_confirmed": "true"},
+        headers=headers,
+    )
     assert response.status_code == 400
     assert "Invalid file type" in response.json()["detail"]
 
@@ -435,3 +445,26 @@ def test_billing_cancel_no_subscription():
     headers, _ = get_auth_headers("cancel_user@example.com")
     response = client.post("/billing/cancel", headers=headers)
     assert response.status_code == 400
+
+
+def test_long_synthetic_upload_rejected_without_model(monkeypatch):
+    headers, _ = get_auth_headers("long-clip@example.com")
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(22050)
+        wav.writeframes(b"\x00\x20" * 22050 * 6)
+
+    def should_not_run(*args, **kwargs):
+        pytest.fail("Overlong input must not reach inference or TTS")
+
+    monkeypatch.setattr(app_module.yamnet_classifier, "classify", should_not_run)
+    response = client.post(
+        "/api/process-audio",
+        headers=headers,
+        data={"rights_confirmed": "true"},
+        files={"file": ("synthetic.wav", buffer.getvalue(), "audio/wav")},
+    )
+    assert response.status_code == 400
+    assert client.get("/billing/me", headers=headers).json()["conversions_used"] == 0

@@ -214,7 +214,6 @@ def test_local_admission_bounds_parallel_and_releases(monkeypatch):
     monkeypatch.setattr(api, "_audio_last", {})
     monkeypatch.setattr(api, "_audio_inflight", set())
     barrier = threading.Barrier(10)
-    release = threading.Event()
 
     def attempt(index):
         barrier.wait(timeout=5)
@@ -233,3 +232,13 @@ def test_local_admission_bounds_parallel_and_releases(monkeypatch):
         assert api.admit_audio("after-release")
         api.release_audio("after-release")
     assert not api.admit_audio("after-release")
+
+
+def test_shared_demo_auth_never_enables_upload(client, monkeypatch):
+    monkeypatch.setattr(api.audio_auth, "SUPABASE_JWT_SECRET", "")
+    response = client.post(
+        "/api/process-audio",
+        data={"rights_confirmed": "true"},
+        files={"file": ("synthetic.wav", b"not audio", "audio/wav")},
+    )
+    assert response.status_code == 401

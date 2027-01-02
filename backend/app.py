@@ -17,6 +17,7 @@ from fastapi import (
 )
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
+from fastapi.security import HTTPAuthorizationCredentials
 from fastapi.staticfiles import StaticFiles
 import shutil
 import uuid
@@ -41,6 +42,7 @@ from petcare.database import init_db, _use_supabase, _supabase, get_conn
 from petcare.router import petcare_router
 from auth_router import router as auth_router
 from billing_router import router as billing_router
+import auth as audio_auth
 from auth import (
     get_current_user,
     get_optional_user,
@@ -138,10 +140,9 @@ def generate_tts_audio(
             return None
 
     # Fallback to Murf
-    if config.MURF_API_KEY:
-        logger.info("Generating TTS with Murf (fallback)...")
-        audio_content = murf_client.generate_speech(text)
-        return audio_content
+    if config.MURF_API_KEY and normalize_language(language) == "en-IN":
+        logger.info("Generating TTS with configured English-only Murf adapter")
+        return murf_client.generate_speech(text, retries=0)
 
     return None
 
@@ -441,13 +442,36 @@ def observation_text(animal, event, language):
     )
 
 
+async def get_audio_user(
+    user: dict = Depends(get_current_user),
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(audio_auth.security),
+):
+    """Do not allow the existing shared demo-account fallback to upload audio."""
+    claims = (
+        audio_auth.decode_supabase_token(credentials.credentials)
+        if credentials and audio_auth.SUPABASE_JWT_SECRET
+        else None
+    )
+    if not (
+        claims
+        and claims.get("sub") == user.get("id")
+        and claims.get("role") == "authenticated"
+        and type(claims.get("exp")) in (int, float)
+        and claims["exp"] > time.time()
+    ):
+        raise HTTPException(
+            status_code=401, detail="Authenticated audio access required"
+        )
+    return user
+
+
 @app.post("/api/process-audio")
 def process_audio(
     file: UploadFile = File(...),
     language: Optional[str] = Form(None),
     voice: Optional[str] = Form(None),
     rights_confirmed: bool = Form(False),
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(get_audio_user),
 ):
     """
     Process uploaded animal audio and return translation with TTS.
@@ -455,9 +479,13 @@ def process_audio(
     """
     user_id = str(current_user["id"])
     if not rights_confirmed:
-        raise HTTPException(status_code=403, detail="Recording rights confirmation required")
+        raise HTTPException(
+            status_code=403, detail="Recording rights confirmation required"
+        )
     if not admit_audio(user_id):
-        raise HTTPException(status_code=429, detail="Audio worker busy or local rate limit reached")
+        raise HTTPException(
+            status_code=429, detail="Audio worker busy or local rate limit reached"
+        )
     file_path: Optional[str] = None
     reservation_id: Optional[str] = None
 
@@ -541,7 +569,10 @@ def process_audio(
         animal = classification["animal"]
         event = observed_event(classification)
         if event is None:
-            raise HTTPException(status_code=422, detail="Unknown or uncertain audio event. No translation or conversion used.")
+            raise HTTPException(
+                status_code=422,
+                detail="Unknown or uncertain audio event. No translation or conversion used.",
+            )
         confidence = event["score"]
 
         logger.info(
@@ -559,6 +590,13 @@ def process_audio(
             voice or config.SARVAM_VOICE_ID, target_language
         )
 
+        if (
+            not sarvam_client.api_key
+            and config.MURF_API_KEY
+            and target_language == "en-IN"
+        ):
+            resolved_voice = "murf_default_en-US-1"
+
         # Speech output is optional only in the public canned demo. Here retain
         # conversion success semantics but never save or expose input/output via
         # a public static directory. Keep response size bounded.
@@ -567,12 +605,17 @@ def process_audio(
             audio_content = generate_tts_audio(
                 translation_text, speaker=resolved_voice, language=target_language
             )
-        if not isinstance(audio_content, bytes) or not 0 < len(audio_content) <= MAX_TTS_BYTES:
+        if (
+            not isinstance(audio_content, bytes)
+            or not 0 < len(audio_content) <= MAX_TTS_BYTES
+        ):
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
                 detail="Speech generation unavailable. No conversion used.",
             )
-        audio_url = "data:audio/mpeg;base64," + base64.b64encode(audio_content).decode("ascii")
+        audio_url = "data:audio/mpeg;base64," + base64.b64encode(audio_content).decode(
+            "ascii"
+        )
         confirm_conversion(current_user, reservation_id)
         reservation_id = None
 

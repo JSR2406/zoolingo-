@@ -80,9 +80,7 @@ def main(argv=None):
     ]
     # Never overwrite a verified existing asset, even on execution.
     pending = [
-        item
-        for item in sounds
-        if checked_demo_asset(out_dir, item["filename"]) is None
+        item for item in sounds if checked_demo_asset(out_dir, item["filename"]) is None
     ]
     planned = int(len(pending) * DEMO_DURATION * CREDITS_PER_SECOND)
     print(f"Pending demo clips: {len(pending)}; estimated credits: {planned}")

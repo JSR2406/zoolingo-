@@ -26,8 +26,7 @@ class SFXError(RuntimeError):
 def valid_mp3_header(content: bytes) -> bool:
     """Reject obviously invalid response formats, not a decoder validation."""
     return len(content) >= 4 and (
-        content.startswith(b"ID3")
-        or (content[0] == 0xFF and content[1] & 0xE0 == 0xE0)
+        content.startswith(b"ID3") or (content[0] == 0xFF and content[1] & 0xE0 == 0xE0)
     )
 
 
@@ -39,12 +38,12 @@ class ElevenLabsSFX:
             0 <= budget_credits <= MAX_BUDGET_CREDITS
         ):
             raise ValueError("SFX credit budget outside local cap")
-        self._api_key = api_key if api_key is not None else os.getenv(
-            "ELEVENLABS_API_KEY", ""
+        self._api_key = (
+            api_key if api_key is not None else os.getenv("ELEVENLABS_API_KEY", "")
         )
-        self._enabled = enabled is True and os.getenv(
-            "ELEVENLABS_SFX_ENABLED", ""
-        ) == "1"
+        self._enabled = (
+            enabled is True and os.getenv("ELEVENLABS_SFX_ENABLED", "") == "1"
+        )
         self._remaining = budget_credits
         self._lock = threading.Lock()
         self._last_started = None
@@ -122,9 +121,12 @@ class ElevenLabsSFX:
                 with response:
                     if response.status_code != 200:
                         raise SFXError("SFX provider request failed; no retry")
-                    content_type = response.headers.get("Content-Type", "").split(
-                        ";", 1
-                    )[0].strip().lower()
+                    content_type = (
+                        response.headers.get("Content-Type", "")
+                        .split(";", 1)[0]
+                        .strip()
+                        .lower()
+                    )
                     if content_type not in {
                         "audio/mpeg",
                         "audio/mp3",
