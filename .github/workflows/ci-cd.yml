@@ -14,9 +14,6 @@ env:
   PYTHON_VERSIONS: "3.10,3.11,3.12"
   NODE_VERSION: "20"
   REGISTRY: ghcr.io
-  # Trailing hyphen in repository slug is not a valid OCI image name.
-  # PR builds are unpushed and use a valid CI-only tag; production target is unchanged.
-  IMAGE_NAME: ${{ github.event_name == 'pull_request' && format('{0}/zoolingo-ci', github.repository_owner) || github.repository }}
 
 jobs:
   # ------------------------------------------------------------------
@@ -215,11 +212,11 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Extract Docker metadata
-        id: meta
+      - name: Extract backend Docker metadata
+        id: backend-meta
         uses: docker/metadata-action@v5
         with:
-          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          images: ${{ env.REGISTRY }}/${{ github.repository_owner }}/zoolingo-backend
           tags: |
             type=sha
             type=ref,event=branch
@@ -232,10 +229,21 @@ jobs:
           context: ./backend
           push: ${{ github.ref == 'refs/heads/main' }}
           platforms: linux/amd64,linux/arm64
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          tags: ${{ steps.backend-meta.outputs.tags }}
+          labels: ${{ steps.backend-meta.outputs.labels }}
+          cache-from: type=gha,scope=zoolingo-backend
+          cache-to: type=gha,mode=max,scope=zoolingo-backend
+
+      - name: Extract frontend Docker metadata
+        id: frontend-meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ github.repository_owner }}/zoolingo-frontend
+          tags: |
+            type=sha
+            type=ref,event=branch
+            type=ref,event=pr
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
 
       - name: Build and push frontend image (multi-arch)
         uses: docker/build-push-action@v6
@@ -243,10 +251,10 @@ jobs:
           context: ./frontend
           push: ${{ github.ref == 'refs/heads/main' }}
           platforms: linux/amd64,linux/arm64
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          tags: ${{ steps.frontend-meta.outputs.tags }}
+          labels: ${{ steps.frontend-meta.outputs.labels }}
+          cache-from: type=gha,scope=zoolingo-frontend
+          cache-to: type=gha,mode=max,scope=zoolingo-frontend
 
   # ------------------------------------------------------------------
   # 6. Deploy Backend to Render (main branch only)
